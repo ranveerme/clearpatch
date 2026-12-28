@@ -2,6 +2,7 @@
 import * as A from 'astronomy-engine';
 import { blockerAt, horizonAt, type Horizon } from '../scene/horizon';
 import type { Kind } from '../scene/surface';
+import { summarise, type Cover } from '../data/weather';
 import { altAz, bodyDirection, fromRaDec, skyRotation, toHorizontal, type Night } from './night';
 
 export type TargetKind = 'galaxy' | 'nebula' | 'planetary' | 'cluster';
@@ -18,10 +19,15 @@ export const fieldOfView = (r: Rig) => ({
   h: (2 * Math.atan(r.sensorH / 2 / r.focal) * 180) / Math.PI,
 });
 
-export interface PlanOptions { minAlt: number; margin: number; rig: Rig }
+export interface PlanOptions { minAlt: number; margin: number; rig: Rig; /** Leave out to plan for a clear sky. */ cloud?: Cover | null }
 
 export interface Point { t: number; alt: number; az: number; clear: boolean; dark: boolean }
-export interface Window { from: Point; to: Point }
+export interface Window {
+  from: Point;
+  to: Point;
+  /** What ends it. */
+  end: { why: 'dawn' | 'low' | 'blocked'; blocker?: Kind };
+}
 
 export interface Plan {
   target: Target;
@@ -32,10 +38,12 @@ export interface Plan {
   peak: Point;
   /** When it crosses the north-south line, if that happens during the best window. */
   meridian: Point | null;
-  /** What ends the best window. */
-  endsWith: { why: 'dawn' | 'low' | 'blocked'; blocker?: Kind };
   moonSeparation: number;
   moonUp: boolean;
+  /** Average cloud during the best window, 0 to 1. Null when cloud is left out. */
+  cloud: number | null;
+  /** The longest mostly clear stretch of the best window, if the forecast has one. */
+  clearest: { from: number; to: number } | null;
   difficulty: 'Easy' | 'Moderate' | 'Hard';
   score: number;
 }
@@ -65,7 +73,7 @@ export function pathOf(target: Pick<Target, 'ra' | 'dec'>, eph: Ephemeris, horiz
   });
 }
 
-export function findWindows(path: Point[]): Window[] {
+export function findWindows(path: Point[], horizon: Horizon, minAlt: number): Window[] {
   const out: Window[] = [];
   let from: Point | null = null;
   path.forEach((p, i) => {
@@ -73,7 +81,10 @@ export function findWindows(path: Point[]): Window[] {
     if (ok && !from) from = p;
     const last = i === path.length - 1;
     if (from && (!ok || last)) {
-      out.push({ from, to: ok ? p : path[i - 1] });
+      const end: Window['end'] = ok || !p.dark ? { why: 'dawn' }
+        : p.alt < minAlt ? { why: 'low' }
+        : { why: 'blocked', blocker: blockerAt(horizon, p.az) };
+      out.push({ from, to: ok ? p : path[i - 1], end });
       from = null;
     }
   });
@@ -103,9 +114,16 @@ export function framing(t: Pick<Target, 'maj'>, rig: Rig): number {
 
 export function planTarget(target: Target, night: Night, eph: Ephemeris, horizon: Horizon, o: PlanOptions): Plan | null {
   const path = pathOf(target, eph, horizon, o);
-  const windows = findWindows(path);
+  const windows = findWindows(path, horizon, o.minAlt);
   if (!windows.length) return null;
-  const best = windows.reduce((a, b) => (b.to.t - b.from.t > a.to.t - a.from.t ? b : a));
+  const cloudIn = (w: Window) => {
+    const pts = path.filter((p) => p.t >= w.from.t && p.t <= w.to.t);
+    return o.cloud ? pts.reduce((s, p) => s + o.cloud!(p.t), 0) / pts.length : 0;
+  };
+  // Time you can use. The small remainder keeps targets in a sensible order on an overcast night.
+  const usable = (w: Window) => ((w.to.t - w.from.t) / 60e3) * (1 - 0.95 * cloudIn(w));
+  const best = windows.reduce((a, b) => (usable(b) > usable(a) ? b : a));
+  const cloudy = cloudIn(best);
   const minutes = Math.round((best.to.t - best.from.t) / 60e3);
   const i0 = path.indexOf(best.from), i1 = path.indexOf(best.to);
   const span = path.slice(i0, i1 + 1);
@@ -113,12 +131,6 @@ export function planTarget(target: Target, night: Night, eph: Ephemeris, horizon
 
   // A highest point part-way through the window is where it crosses the north-south line.
   const meridian = peak !== span[0] && peak !== span[span.length - 1] ? peak : null;
-
-  const after = path[i1 + 1];
-  const endsWith: Plan['endsWith'] =
-    !after || !after.dark ? { why: 'dawn' }
-    : after.alt < o.minAlt ? { why: 'low' }
-    : { why: 'blocked', blocker: blockerAt(horizon, after.az) };
 
   const v = fromRaDec(target.ra, target.dec);
   const mid = Math.round((i0 + i1) / 2);
@@ -129,13 +141,14 @@ export function planTarget(target: Target, night: Night, eph: Ephemeris, horizon
   const moonShare = up / span.length;
 
   const difficulty = difficultyOf(target);
-  const time = 1 - Math.exp(-minutes / 90);
+  // Broken cloud also spoils frames, so it costs a little more than the time lost.
+  const time = (1 - Math.exp(-usable(best) / 90)) * (1 - 0.5 * cloudy);
   const height = span.reduce((s, p) => s + Math.sin((p.alt * Math.PI) / 180), 0) / span.length;
   const ease = { Easy: 1, Moderate: 0.75, Hard: 0.45 }[difficulty];
   const glow = night.moon.illuminated * moonShare * (target.kind === 'cluster' ? 0.35 : 0.8) * (1 - 0.5 * clamp((moonSeparation - 20) / 100));
-  const score = Math.round(100 * time * height ** 0.6 * ease ** 0.8 * framing(target, o.rig) ** 0.7 * (1 - glow) * (target.famous ? 1 : 0.88));
+  const score = 100 * time * height ** 0.6 * ease ** 0.8 * framing(target, o.rig) ** 0.7 * (1 - glow) * (target.famous ? 1 : 0.88);
 
-  return { target, path, windows, best, minutes, peak, meridian, endsWith, moonSeparation, moonUp: moonShare > 0, difficulty, score };
+  return { target, path, windows, best, minutes, peak, meridian, moonSeparation, moonUp: moonShare > 0, cloud: o.cloud ? cloudy : null, clearest: o.cloud ? summarise(o.cloud, best.from.t, best.to.t).clearest : null, difficulty, score };
 }
 
 export function planNight(targets: Target[], night: Night, horizon: Horizon, o: PlanOptions): Plan[] {

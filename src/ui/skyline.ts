@@ -4,6 +4,7 @@ import { BINS, type Horizon } from '../scene/horizon';
 import { Kind } from '../scene/surface';
 import type { Plan, Point } from '../sky/planner';
 import { blockerName, clock, direction } from './format';
+import { cloudImage } from './clouds';
 import { COLORS } from './map';
 
 const PAD = { l: 44, r: 16, t: 84, b: 34 };
@@ -18,7 +19,8 @@ export class SkylineView {
   constructor(private el: HTMLElement) {
     el.innerHTML = `<div class="legend">
       <span><i style="background:${COLORS.tree}"></i>Trees and hedges</span><span><i style="background:${COLORS.building}"></i>Buildings</span>
-      <span><i style="background:${COLORS.hill}"></i>Ground and hills</span><span><i class="line" style="background:${COLORS.target}"></i>Your target, solid while clear</span></div>
+      <span><i style="background:${COLORS.hill}"></i>Ground and hills</span><span><i class="line" style="background:${COLORS.target}"></i>Your target, solid while in view</span></div>
+      <div class="clouds" hidden></div>
       <svg role="img" aria-label="Skyline all the way round your tripod"></svg><div class="tip" hidden></div>`;
     this.svg = el.querySelector('svg')!;
     this.tip = el.querySelector('.tip')!;
@@ -30,6 +32,12 @@ export class SkylineView {
   set(h: Horizon, plan: Plan | null, now: Point | null, zone: string, minAlt: number, south: boolean) {
     this.data = { h, plan, now, zone, minAlt, south };
     this.draw();
+  }
+
+  setClouds(cover: number | null) {
+    const c = this.el.querySelector<HTMLElement>('.clouds')!;
+    c.hidden = !cover;
+    if (cover) c.style.setProperty('--clouds', cloudImage(cover));
   }
 
   private size() { return { w: this.el.clientWidth, h: this.el.clientHeight }; }

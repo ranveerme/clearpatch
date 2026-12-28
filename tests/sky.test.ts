@@ -88,8 +88,8 @@ describe('planner', () => {
     // A wall across the south hides Orion, which peaks at 33°, but not overhead Andromeda.
     expect(plans.find((p) => p.target.id === 'NGC1976')).toBeUndefined();
     expect(plans.find((p) => p.target.id === 'NGC0224')).toBeDefined();
-    const hidden = plans.find((p) => p.endsWith.why === 'blocked');
-    expect(hidden?.endsWith.blocker).toBe(Kind.Building);
+    const hidden = plans.find((p) => p.best.end.why === 'blocked');
+    expect(hidden?.best.end.blocker).toBe(Kind.Building);
   });
 });
 

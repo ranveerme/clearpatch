@@ -36,7 +36,7 @@ export interface Night {
   /** The darkest stretch on offer, and how dark it is. */
   dark: { from: Date; to: Date } | null;
   darkness: Darkness;
-  moon: { illuminated: number; rise: Date | null; set: Date | null };
+  moon: { illuminated: number; waxing: boolean };
 }
 
 export function computeNight(site: LatLon, date: string, zone = zoneOf(site)): Night {
@@ -69,8 +69,7 @@ export function computeNight(site: LatLon, date: string, zone = zoneOf(site)): N
     date, zone, observer, sunset, sunrise, start, end, dark, darkness,
     moon: {
       illuminated: A.Illumination(A.Body.Moon, middle).phase_fraction,
-      rise: time(A.SearchRiseSet(A.Body.Moon, observer, +1, start, 1)),
-      set: time(A.SearchRiseSet(A.Body.Moon, observer, -1, start, 1)),
+      waxing: A.MoonPhase(middle) < 180,
     },
   };
 }
@@ -78,6 +77,14 @@ export function computeNight(site: LatLon, date: string, zone = zoneOf(site)): N
 export function altitudeOf(body: A.Body, date: Date, observer: A.Observer): number {
   const eq = A.Equator(body, date, observer, true, true);
   return A.Horizon(date, observer, eq.ra, eq.dec).altitude;
+}
+
+/** Sun and Moon heights through the night, for drawing it. */
+export function skyTrack(n: Night, steps = 72): { t: number; sun: number; moon: number }[] {
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = +n.start + ((+n.end - +n.start) * i) / steps, d = new Date(t);
+    return { t, sun: altitudeOf(A.Body.Sun, d, n.observer), moon: altitudeOf(A.Body.Moon, d, n.observer) };
+  });
 }
 
 export type Vec = [number, number, number];

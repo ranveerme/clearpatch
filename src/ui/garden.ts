@@ -5,6 +5,7 @@ import { Kind, RADIUS, SIZE, type Surface } from '../scene/surface';
 import { TELESCOPE_HEIGHT, horizonAt, type Horizon } from '../scene/horizon';
 import { altAz, altitudeOf, bodyDirection, fromRaDec, skyRotation, toHorizontal, type Night, type Vec } from '../sky/night';
 import { fieldOfView, type Plan, type Rig } from '../sky/planner';
+import { cloudField, edges, N as CLOUD_SIZE } from './clouds';
 import { clock, surveyImage } from './format';
 
 const RAD = Math.PI / 180;
@@ -29,6 +30,7 @@ export class GardenView {
   private frame = new T.Group();
   private moon: T.Mesh;
   private dome: T.Mesh<T.SphereGeometry, T.ShaderMaterial>;
+  private clouds: T.Mesh<T.SphereGeometry, T.ShaderMaterial>;
   private stars: T.Points<T.BufferGeometry, T.ShaderMaterial>;
   private hemi = new T.HemisphereLight(0xb8c8ff, 0x1a2018, 0.3);
   private sun = new T.DirectionalLight(0xfff1dc, 0);
@@ -44,7 +46,7 @@ export class GardenView {
   private frameKey = '';
   private trackPath: Plan['path'] | undefined;
   private moonLit = -1;
-  private ctx: { night: Night; horizon: Horizon; plans: Plan[]; selected: Plan | null; time: number; rig: Rig } | null = null;
+  private ctx: { night: Night; horizon: Horizon; plans: Plan[]; selected: Plan | null; time: number; rig: Rig; cloud: number | null } | null = null;
 
   constructor(private el: HTMLElement, private starRows: Star[], private con: Constellations, private onSelect: (id: string) => void) {
     this.renderer = new T.WebGLRenderer({ antialias: true });
@@ -61,11 +63,12 @@ export class GardenView {
     this.camera.rotation.order = 'YXZ';
     this.dome = this.makeDome();
     this.stars = this.makeStars();
+    this.clouds = this.makeClouds();
     this.moon = new T.Mesh(new T.CircleGeometry(SKY * Math.tan(0.26 * RAD), 48), new T.MeshBasicMaterial({ transparent: true, depthWrite: false }));
     this.moon.renderOrder = 3;
     this.sky.matrixAutoUpdate = false;
     this.sky.add(this.stars, this.makeLines(), this.frame);
-    this.scene.add(this.dome, this.sky, this.garden, this.track, this.moon, this.hemi, this.sun);
+    this.scene.add(this.dome, this.clouds, this.sky, this.garden, this.track, this.moon, this.hemi, this.sun);
     this.sun.position.set(60, 120, 90);
     this.controls();
     new ResizeObserver(() => this.resize()).observe(el);
@@ -98,6 +101,8 @@ export class GardenView {
     );
     this.sky.matrixWorldNeedsUpdate = true;
     this.placeMoon(when);
+    this.clouds.visible = !!ctx.cloud;
+    this.clouds.material.uniforms.edge.value.set(...edges(ctx.cloud ?? 0));
     this.light(altitudeOf(A.Body.Sun, when, ctx.night.observer));
     if (fresh && ctx.selected) this.lookWide();
     this.draw();
@@ -144,6 +149,26 @@ export class GardenView {
     });
     const mesh = new T.Mesh(new T.SphereGeometry(SKY * 2, 32, 24), m);
     mesh.renderOrder = -10;
+    return mesh;
+  }
+
+  /** A flat layer of cloud seen from below, in front of the stars and behind the garden. */
+  private makeClouds() {
+    const map = new T.DataTexture(cloudField(), CLOUD_SIZE, CLOUD_SIZE, T.RedFormat);
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.magFilter = T.LinearFilter;
+    map.minFilter = T.LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.needsUpdate = true;
+    const m = new T.ShaderMaterial({
+      side: T.BackSide, transparent: true, depthWrite: false,
+      uniforms: { map: { value: map }, edge: { value: new T.Vector2(1, 2) }, tint: { value: new T.Color() } },
+      vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: 'uniform sampler2D map; uniform vec2 edge; uniform vec3 tint; varying vec3 d; void main(){ vec3 n = normalize(d); if (n.y < -.02) discard; float v = texture2D(map, n.xz / (max(n.y, 0.) + .16) * .3).r; float a = smoothstep(edge.x, edge.y, v); gl_FragColor = vec4(tint * (.7 + .5 * v), a * .96);\n#include <colorspace_fragment>\n}',
+    });
+    const mesh = new T.Mesh(new T.SphereGeometry(SKY * 1.9, 48, 32), m);
+    mesh.renderOrder = 5;
+    mesh.frustumCulled = false;
     return mesh;
   }
 
@@ -197,6 +222,7 @@ export class GardenView {
       const g = new T.BufferGeometry().setFromPoints(pts.map((p) => place(p.alt, p.az, SKY * 0.98)));
       const l = new T.Line(g, new T.LineBasicMaterial({ color: 0xf2b632, transparent: true, opacity: solid ? 0.95 : 0.25, depthWrite: false }));
       l.frustumCulled = false;
+      l.renderOrder = 6; // stays visible through cloud
       this.track.add(l);
     };
     let run: typeof path = [];
@@ -229,6 +255,7 @@ export class GardenView {
       new T.LineBasicMaterial({ color: 0xf2b632, depthWrite: false, transparent: true }),
     );
     edge.frustumCulled = false;
+    edge.renderOrder = 6;
     holder.add(edge);
     this.textures.load(surveyImage(t.ra, t.dec, f.w, f.h, 1000), (map) => {
       if (this.frameKey !== key) return map.dispose();
@@ -272,6 +299,7 @@ export class GardenView {
     const day = this.daylight ? 1 : Math.min(1, Math.max(0, (sunAlt + 18) / 18));
     u.top.value.set(0x03060b).lerp(new T.Color(0x3f74ad), day ** 2);
     u.low.value.set(0x14191f).lerp(new T.Color(day > 0.95 ? 0xa9c4d9 : 0xc08a5e), day ** 1.6);
+    this.clouds.material.uniforms.tint.value.set(0x2b3138).lerp(new T.Color(0xdfe6ea), day ** 1.6);
     this.stars.material.uniforms.fade.value = this.daylight ? 0.25 : 1 - day ** 1.5;
     this.hemi.intensity = 0.35 + day * 1.7;
     this.sun.intensity = this.daylight ? 2 : 0;

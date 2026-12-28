@@ -19,19 +19,25 @@ export function direction(az: number): string {
 
 export const blockerName = (k?: number) => (k === Kind.Tree ? 'trees' : k === Kind.Building ? 'a building' : 'the horizon');
 
-export function story(p: Plan, zone: string): string {
-  const { from, to } = p.best;
+export interface Step { time: string; title: string; note: string; clear: boolean }
+
+/** The session as a short sequence. `clear` says whether you can shoot between this step and the next. */
+export function steps(p: Plan, zone: string): Step[] {
   const at = (t: number) => clock(t, zone);
-  const high = (a: number) => `${Math.round(a)}° up${a >= 75 ? ' (almost overhead)' : ''}`;
-  let s = `Start at ${at(from.t)}, facing ${direction(from.az)}, ${high(from.alt)}. `;
-  if (p.meridian) s += `It is highest at ${at(p.peak.t)}, ${Math.round(p.peak.alt)}° up in the ${direction(p.peak.az)}. `;
-  const end = p.endsWith;
-  s += end.why === 'dawn' ? `You can keep going until the sky brightens at ${at(to.t)}.`
-    : end.why === 'low' ? `By ${at(to.t)} it is too low in the ${direction(to.az)}.`
-    : `At ${at(to.t)} it goes behind ${blockerName(end.blocker)} in the ${direction(to.az)}.`;
-  const others = p.windows.filter((w) => w !== p.best).map((w) => `${at(w.from.t)} to ${at(w.to.t)}`);
-  if (others.length) s += ` It is also clear from ${others.join(' and ')}.`;
-  return s;
+  const up = (a: number) => (a >= 75 ? 'almost overhead' : `${Math.round(a)}° up`);
+  const Where = (x: { az: number; alt: number }) => `Face ${direction(x.az)}, ${up(x.alt)}`;
+  const out: Step[] = [];
+  p.windows.forEach((w, i) => {
+    out.push({ time: at(w.from.t), title: i ? 'Back in view' : 'Start', note: Where(w.from), clear: true });
+    if (p.meridian && w === p.best) out.push({ time: at(p.meridian.t), title: 'Highest', note: Where(p.meridian), clear: true });
+    const end = w.end;
+    out.push({
+      time: at(w.to.t), clear: false,
+      title: end.why === 'dawn' ? 'Sky brightens' : end.why === 'low' ? 'Too low' : `Behind ${blockerName(end.blocker)}`,
+      note: `In the ${direction(w.to.az)}, ${up(w.to.alt)}`,
+    });
+  });
+  return out;
 }
 
 export function esc(s: string): string {

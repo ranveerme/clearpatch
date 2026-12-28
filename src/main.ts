@@ -3,14 +3,18 @@ import 'leaflet/dist/leaflet.css';
 import './style.css';
 import type { LatLon } from './geo/local';
 import { LocalFrame } from './geo/local';
-import { locate, searchPlace, type Place } from './data/geocode';
+import { locate } from './data/geocode';
+import { loadClouds, nightCover, type Clouds, type Cover } from './data/weather';
 import { loadSurroundings, SLACK, type Loaded } from './data/load';
 import { buildSurface, cell, type Edit, type Surface } from './scene/surface';
 import { computeHorizon, openSky, toHorizonFile, type Horizon } from './scene/horizon';
 import { computeNight, tonight, zoneOf, type Night } from './sky/night';
 import { planNight, type Plan, type Target } from './sky/planner';
+import { addressBox } from './ui/address';
 import { clock, esc } from './ui/format';
-import { renderList } from './ui/list';
+import { CLOUD_ICON } from './ui/clouds';
+import { nightGradient, nightPercent, nightPicture, skyDome } from './ui/graphics';
+import { PAGE, renderList } from './ui/list';
 import { MapView, type Tool } from './ui/map';
 import { SkylineView } from './ui/skyline';
 import type { Constellations, GardenView, Star } from './ui/garden';
@@ -24,7 +28,12 @@ const saved = {
 };
 // Everything stays in this browser. Nothing about you is sent to a Clearpatch server, because there isn't one.
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* start fresh */ }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private window */ } };
+// A looked-up address is only shown, never stored. What gets saved is the spot you place yourself.
+let placed = true;
+const save = () => {
+  const keep = placed ? saved : { ...saved, site: null, name: '' };
+  try { localStorage.setItem(KEY, JSON.stringify(keep)); } catch { /* private window */ }
+};
 
 const json = async <T>(file: string): Promise<T> => (await fetch(`${import.meta.env.BASE_URL}data/${file}`)).json();
 const targets = json<Target[]>('targets.json');
@@ -36,16 +45,30 @@ let night: Night | null = null;
 let plans: Plan[] = [];
 let selected: string | null = null;
 let time = 0;
-let limit = 30;
+let limit = PAGE;
+let expanded = false;
 let view: 'map' | 'skyline' | 'garden' = 'map';
 let sort = 'best';
 let editing: string | null = null;
 let heightsOn = true;
+// Clouds always start switched on, so a forgotten switch can't hide bad weather.
+let cloudsOn = true;
+let forecast: { site: LatLon; at: number; state: 'loading' | 'ready' | 'failed'; clouds: Clouds | null; job: Promise<void> } | null = null;
+let cover: Cover | null = null;
+/** True once you choose a target yourself, so new weather doesn't swap it for another. */
+let chosen = false;
 let loading: AbortController | null = null;
 let garden: Promise<GardenView> | null = null;
 
 const map = new MapView($('#map'), {
-  onPlace: (p) => { if (saved.site) void setSite(p, saved.name, false); },
+  onPlace: (p) => {
+    if (!saved.site) return;
+    const first = !placed;
+    placed = true;
+    if (first) time = 0; // jump to the start of the first target
+    void setSite(p, first ? 'Your garden' : saved.name, false);
+    setTool('move');
+  },
   onAdd: (type, p) => {
     const e: Edit = { id: crypto.randomUUID(), type, ...p, radius: type === 'building' ? 4 : 3, height: type === 'building' ? 6 : 8 };
     saved.edits.push(e);
@@ -66,6 +89,17 @@ const shown = () => {
 };
 const current = () => plans.find((p) => p.target.id === selected) ?? null;
 
+/** Gets the cloud forecast, unless there is already a fresh one for this area. */
+function refreshClouds(p: LatLon): Promise<void> {
+  const near = forecast && Math.abs(forecast.site.lat - p.lat) < 0.02 && Math.abs(forecast.site.lon - p.lon) < 0.02;
+  if (near && forecast!.state !== 'failed' && Date.now() - forecast!.at < 3600e3) return forecast!.job;
+  const f: NonNullable<typeof forecast> = { site: p, at: Date.now(), state: 'loading', clouds: near ? forecast!.clouds : null, job: Promise.resolve() };
+  forecast = f;
+  f.job = loadClouds(p, AbortSignal.timeout(15e3)).then((c) => { f.clouds = c; f.state = 'ready'; }, (err) => { console.warn(err); f.state = 'failed'; })
+    .then(() => { if (forecast === f && horizon) void replan(); });
+  return f.job;
+}
+
 // ---------- the pipeline: place, surroundings, skyline, night, plan ----------
 
 async function setSite(p: LatLon, name: string, recentre: boolean) {
@@ -75,8 +109,10 @@ async function setSite(p: LatLon, name: string, recentre: boolean) {
   $('#app').dataset.stage = 'ready';
   $('.find').classList.remove('again');
   $('#placeName').textContent = name;
+  $('#hint').hidden = true;
   map.resize();
   map.setSite(p, recentre);
+  const weather = refreshClouds(p);
 
   const move = loaded && new LocalFrame(loaded.site).toLocal(p);
   if (move && Math.hypot(move.x, move.y) < SLACK) return resurface();
@@ -87,11 +123,15 @@ async function setSite(p: LatLon, name: string, recentre: boolean) {
   loaded = surface = horizon = null;
   plans = [];
   selected = null;
+  chosen = false;
   $('#list').innerHTML = '';
   $('#count').textContent = '';
+  $('#dome').innerHTML = $('#night').innerHTML = '';
   status('Measuring the trees and buildings around you', true);
   try {
     const got = await loadSurroundings(p, job.signal);
+    // Usually here already. A slow forecast fills in when it arrives.
+    await Promise.race([weather, new Promise((r) => setTimeout(r, 1500))]);
     if (loading !== job) return;
     loaded = got;
     resurface();
@@ -102,10 +142,12 @@ async function setSite(p: LatLon, name: string, recentre: boolean) {
   }
 }
 
-function status(text: string, busy = false, warnings: string[] = []) {
-  const el = $('#status');
-  el.classList.toggle('busy', busy);
-  el.innerHTML = esc(text) + warnings.map((w) => `<span class="warn">${esc(w)}</span>`).join('');
+function status(text: string, busy = false, warnings: string[] = [], source = '') {
+  $('#open').classList.toggle('busy', busy);
+  $('#open').textContent = text;
+  $('#about').hidden = !source;
+  $('#source').textContent = source;
+  $('#warnings').innerHTML = warnings.map((w) => `<p>${esc(w)}</p>`).join('');
 }
 
 function resurface() {
@@ -119,11 +161,19 @@ function resurface() {
     map: 'Only OpenStreetMap was available, so many trees will be missing. Add yours on the map.',
     none: 'Nothing is known about what is around you. Add your trees and buildings on the map.',
   }[loaded.quality];
-  const warnings = [...loaded.problems];
-  if (surface.height[cell(0, 0)] > 2) warnings.push('Your tripod is under a tree or on a roof. Drag it to the exact spot.');
-  status(`${Math.round(openSky(horizon, saved.minAlt) * 100)}% of the sky above ${saved.minAlt}° is open here. ${source}`, false, warnings);
   map.setSurface(surface, heightsOn);
   map.setEdits(saved.edits, editing);
+  if (!placed) {
+    // The address itself is usually a roof, so any answer from there would be misleading.
+    status('Click your garden on the map to see your sky', false, loaded.problems);
+    $('#dome').innerHTML = '';
+    return void replan();
+  }
+  const warnings = [...loaded.problems];
+  if (surface.height[cell(0, 0)] > 2) warnings.push('Your tripod is under a tree or on a roof. Drag it to the exact spot.');
+  const open = Math.round(openSky(horizon, saved.minAlt) * 100);
+  status(`${open}% of the useful sky is open`, false, warnings, `${source} The useful sky is everything above ${saved.minAlt}°. In the circle you are looking straight up: the dark middle is open, and the edge is blocked by trees (green), buildings (blue) or higher ground (grey).`);
+  $('#dome').innerHTML = skyDome(horizon);
   if (garden) void garden.then((g) => surface && g.setSurroundings(surface, loaded?.hills ?? null));
   void replan();
 }
@@ -134,32 +184,40 @@ async function replan() {
   const date = $<HTMLInputElement>('#date').value || tonight(zoneOf(surface.site));
   $<HTMLInputElement>('#date').value = date;
   night = computeNight(surface.site, date);
-  plans = planNight(all, night, horizon, { minAlt: saved.minAlt, margin: saved.margin, rig: rig() });
+  const known = nightCover(forecast?.clouds ?? null, +night.start, +night.end);
+  cover = cloudsOn ? known : null;
+  $('#clouds').hidden = !known;
+  plans = !placed ? [] : planNight(all, night, horizon, { minAlt: saved.minAlt, margin: saved.margin, rig: rig(), cloud: cover });
 
   const slider = $<HTMLInputElement>('#time');
   slider.min = String(night.start.getTime());
   slider.max = String(night.end.getTime());
   slider.step = String(60e3);
-  if (!current()) selected = shown()[0]?.target.id ?? null;
+  if (!current() || !chosen) {
+    const before = selected;
+    selected = shown()[0]?.target.id ?? null;
+    const p = current();
+    if (before && p && before !== selected && (time < p.best.from.t || time > p.best.to.t)) time = p.clearest?.from ?? p.best.from.t;
+  }
   if (time < +slider.min || time > +slider.max) {
     const now = Date.now();
-    time = now > +slider.min && now < +slider.max ? now : (current()?.best.from.t ?? +(night.dark?.from ?? night.start));
+    time = now > +slider.min && now < +slider.max ? now : (current()?.clearest?.from ?? current()?.best.from.t ?? +(night.dark?.from ?? night.start));
   }
-  $('#nightText').textContent = describeNight(night);
+  $('#night').innerHTML = nightPicture(night, cover, cloudNote(!!known));
+  $('.sections').style.setProperty('--night', nightGradient(night));
   drawList();
   tick();
 }
 
-function describeNight(n: Night): string {
-  const at = (d: Date) => clock(d, n.zone);
-  const lit = Math.round(n.moon.illuminated * 100);
-  const dark = !n.dark ? 'It never gets dark enough for this tonight.'
-    : n.darkness === 'full' ? `Properly dark from ${at(n.dark.from)} to ${at(n.dark.to)}.`
-    : `It never gets fully dark at this time of year. The darkest part is ${at(n.dark.from)} to ${at(n.dark.to)}.`;
-  const during = (d: Date | null) => d && d > n.start && d < n.end;
-  const moon = lit < 3 ? 'New Moon, so no moonlight.'
-    : `The Moon is ${lit}% lit${during(n.moon.rise) ? `, rises at ${at(n.moon.rise!)}` : ''}${during(n.moon.set) ? `${during(n.moon.rise) ? ' and' : ','} sets at ${at(n.moon.set!)}` : ''}.`;
-  return `${dark} ${moon}`;
+function cloudNote(known: boolean): string {
+  if (known && !cloudsOn) return 'Clouds are hidden, so targets are ranked as if the sky were clear.';
+  if (known) {
+    const far = +night!.start - Date.now() > 5 * 864e5 ? 'This far ahead, treat it as a rough guide. ' : '';
+    return `${far}Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. The amount of cloud is the forecast, but the shapes in the pictures are made up.`;
+  }
+  if (!forecast || forecast.state === 'loading') return 'Getting the cloud forecast.';
+  return forecast.state === 'failed' ? 'The cloud forecast could not be loaded, so targets are ranked as if the sky were clear.'
+    : 'There is no cloud forecast for this night. It reaches about two weeks ahead.';
 }
 
 // ---------- drawing ----------
@@ -168,9 +226,9 @@ function drawList() {
   if (!night) return;
   const p = shown();
   document.querySelectorAll<HTMLElement>('[data-kind]').forEach((b) => { b.classList.toggle('on', b.dataset.kind === saved.kind); b.setAttribute('aria-pressed', String(b.dataset.kind === saved.kind)); });
-  $('#count').textContent = p.length ? `${p.length} clear your skyline` : '';
-  if (p.length) renderList($('#list'), p, selected, night, rig(), limit);
-  else $('#list').innerHTML = `<li class="empty">${night.dark ? 'Nothing of this type clears your skyline for 30 minutes. Try another type, another night, or move the tripod on the map.' : 'There is no darkness on this date. Try a night nearer winter.'}</li>`;
+  $('#count').textContent = p.length ? `${p.length} in view` : '';
+  if (p.length) renderList($('#list'), p, selected, expanded, night, rig(), limit, cover);
+  else $('#list').innerHTML = `<li class="empty">${!placed ? 'Your targets appear here once you have placed the tripod.' : night.dark ? 'Nothing of this type clears your skyline for 30 minutes. Try another type, another night, or move the tripod on the map.' : 'There is no darkness on this date. Try a night nearer winter.'}</li>`;
   const pct = (t: number) => (100 * (t - night!.start.getTime())) / (night!.end.getTime() - night!.start.getTime());
   const bar = (a: number, b: number, cls = '') => `<span class="${cls}" style="left:${pct(a)}%;width:${pct(b) - pct(a)}%"></span>`;
   let s = night.dark ? bar(Math.max(+night.start, +night.dark.from), Math.min(+night.end, +night.dark.to)) : '';
@@ -186,12 +244,18 @@ function tick() {
   if (!night || !horizon || !surface) return;
   $<HTMLInputElement>('#time').value = String(time);
   $('#clock').textContent = clock(time, night.zone);
+  $('#nowMark').style.left = `${nightPercent(night, time)}%`;
   const plan = current();
   const now = plan?.path.reduce((a, b) => (Math.abs(b.t - time) < Math.abs(a.t - time) ? b : a)) ?? null;
   map.setSight(surface, plan, now);
+  const cloud = cover?.(time) ?? null;
+  $('#clouds').innerHTML = `${CLOUD_ICON}<span>${cloud === null ? 'Clouds hidden' : `${Math.round(cloud * 100)}% cloud`}</span>`;
+  $('#clouds').title = cloud === null ? 'Show the clouds' : 'Hide the clouds';
+  map.setClouds(cloud);
+  if (view === 'skyline') skyline.setClouds(cloud);
   if (view === 'skyline') skyline.set(horizon, plan, now, night.zone, saved.minAlt, surface.site.lat < 0);
   if (view === 'garden') {
-    const ctx = { night, horizon, plans: shown(), selected: plan, time, rig: rig() };
+    const ctx = { night, horizon, plans: shown(), selected: plan, time, rig: rig(), cloud };
     void openGarden().then((g) => g.update(ctx));
   }
 }
@@ -207,10 +271,11 @@ function openGarden(): Promise<GardenView> {
   })());
 }
 
-function select(id: string | null) {
+function select(id: string) {
   selected = id;
+  chosen = true;
   const p = current();
-  if (p && (time < p.best.from.t || time > p.best.to.t)) time = p.best.from.t;
+  if (p && (time < p.best.from.t || time > p.best.to.t)) time = p.clearest?.from ?? p.best.from.t;
   drawList();
   tick();
 }
@@ -250,42 +315,41 @@ function openEditor(id: string | null) {
 
 // ---------- controls ----------
 
+const input = $<HTMLInputElement>('#q');
 const fail = (message: string) => { $('#findError').textContent = message; $('#findError').hidden = !message; };
-const shortName = (p: Place) => p.name.split(',').slice(0, 2).join(',');
 
-$('#search').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  fail('');
-  try {
-    const found = await searchPlace($<HTMLInputElement>('#q').value);
-    if (!found.length) return fail('No match. Try a postcode, or a street and town.');
-    if (found.length === 1) return void setSite(found[0], shortName(found[0]), true);
-    const ul = $('#places');
-    ul.hidden = false;
-    ul.innerHTML = found.map((p, i) => `<li><button data-i="${i}">${esc(p.name)}</button></li>`).join('');
-    ul.onclick = (ev) => {
-      const i = (ev.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i;
-      if (i) { ul.hidden = true; void setSite(found[+i], shortName(found[+i]), true); }
-    };
-  } catch { fail('Place search is not responding. Try again in a minute, or type coordinates such as 51.4769, -0.0005.'); }
-});
+/** An address points at the house, so ask for the spot in the garden. */
+async function askForSpot(p: LatLon, name: string) {
+  placed = false;
+  show('map');
+  const job = setSite(p, name, true);
+  $('#hint').textContent = 'Now click the exact spot where your tripod stands.';
+  $('#hint').hidden = false;
+  await job;
+}
+addressBox({ form: $<HTMLFormElement>('#search'), input, list: $('#places'), error: $('#findError') }, () => map.centre(), (p) => void askForSpot(p, p.name.split(', ').slice(0, 2).join(', ')));
 $('#locate').addEventListener('click', async () => {
   fail('');
-  try { await setSite(await locate(), 'My location', true); } catch (err) { fail((err as Error).message); }
+  try { await askForSpot(await locate(), 'Near you'); } catch (err) { fail((err as Error).message); }
 });
-$('#example').addEventListener('click', () => void setSite({ lat: 51.47643, lon: -0.00098 }, 'Royal Observatory, Greenwich', true));
-$('#change').addEventListener('click', () => { $('.find').classList.toggle('again'); $('#q').focus(); });
+$('#example').addEventListener('click', () => { placed = true; void setSite({ lat: 51.47643, lon: -0.00098 }, 'Royal Observatory, Greenwich', true); });
+$('#change').addEventListener('click', () => {
+  if ($('.find').classList.toggle('again')) { input.value = ''; fail(''); input.focus(); }
+});
 
-$('#date').addEventListener('change', () => void replan());
+const newDate = () => { if (surface) void refreshClouds(surface.site); void replan(); };
+$('#date').addEventListener('change', newDate);
 const shiftDate = (days: number) => {
   const el = $<HTMLInputElement>('#date');
   el.value = new Date(Date.parse(`${el.value}T12:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
-  void replan();
+  newDate();
 };
 $('#prev').addEventListener('click', () => shiftDate(-1));
 $('#next').addEventListener('click', () => shiftDate(1));
 
-const showLimits = () => { $('#minAltOut').textContent = `${saved.minAlt}°`; $('#marginOut').textContent = `${saved.margin}°`; };
+const showLimits = () => {
+  $('#rigText').textContent = `${$<HTMLSelectElement>('#sensor').selectedOptions[0]?.text.split(' (')[0] ?? ''}, ${saved.focal} mm`;
+  $('#minAltOut').textContent = `${saved.minAlt}°`; $('#marginOut').textContent = `${saved.margin}°`; };
 for (const id of ['sensor', 'focal', 'minAlt', 'margin'] as const) {
   const el = $<HTMLInputElement>(`#${id}`);
   el.value = String(saved[id]);
@@ -311,7 +375,7 @@ $('.filters').addEventListener('click', (e) => {
   if (!kind) return;
   saved.kind = kind;
   save();
-  limit = 30;
+  limit = PAGE;
   if (!shown().some((p) => p.target.id === selected)) selected = shown()[0]?.target.id ?? null;
   drawList();
   tick();
@@ -320,11 +384,12 @@ $('#sort').addEventListener('change', (e) => { sort = (e.target as HTMLSelectEle
 $('#list').addEventListener('click', (e) => {
   const el = e.target as HTMLElement;
   if (el.closest('[data-garden]')) return show('garden');
-  if (el.closest('[data-more]')) { limit += 30; return drawList(); }
+  if (el.closest('[data-more]')) { limit += PAGE; return drawList(); }
   const id = el.closest<HTMLElement>('[data-id]')?.dataset.id;
   if (id) {
-    select(id === selected ? null : id);
-    if (selected) document.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+    expanded = id === selected ? !expanded : true;
+    select(id);
+    document.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   }
 });
 
@@ -336,6 +401,8 @@ const toggle = (sel: string, fn: (on: boolean) => void) => $(sel).addEventListen
   fn(on);
 });
 toggle('#heights', (on) => { heightsOn = on; if (surface) map.setSurface(surface, on); });
+// Keep the target you are looking at, even if it would now rank differently.
+toggle('#clouds', (on) => { cloudsOn = on; chosen = true; void replan(); });
 toggle('#red', (on) => { $('#redlight').hidden = !on; });
 toggle('#daylight', (on) => void openGarden().then((g) => g.setDaylight(on)));
 $('#wide').addEventListener('click', () => void openGarden().then((g) => g.lookWide()));
@@ -372,6 +439,8 @@ $('#play').addEventListener('click', () => {
   };
   playing = requestAnimationFrame(step);
 });
+
+window.addEventListener('resize', () => { if (night) drawList(); });
 
 show('map');
 setTool('move');
