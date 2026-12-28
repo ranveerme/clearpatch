@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { coverAt, nightCover, summarise } from '../src/data/weather';
+import { coverAt, nightCover, parseForecast, summarise } from '../src/data/weather';
 import { cloudField, density } from '../src/ui/clouds';
 import { cloudWords } from '../src/ui/graphics';
 import { computeNight } from '../src/sky/night';
@@ -20,6 +20,20 @@ describe('forecast', () => {
     expect(coverAt(c, -1)).toBeNull();
     expect(coverAt(c, 2.5 * H)).toBeNull();
     expect(coverAt(c, 9 * H)).toBeNull();
+  });
+  it('reads the weather service reply, including where its steps get longer', () => {
+    const at = (time: string, cloud_area_fraction?: number) => ({ time, data: { instant: { details: { cloud_area_fraction } } } });
+    const f = parseForecast({ properties: { timeseries: [at('2026-12-28T23:00:00Z', 50), at('2026-12-29T00:00:00Z', 0), at('2026-12-29T06:00:00Z', 60), at('2026-12-29T12:00:00Z')] } });
+    expect(f.cover).toEqual([0.5, 0, 0.6, null]);
+    expect(coverAt(f, Date.parse('2026-12-29T03:00:00Z'))).toBeCloseTo(0.3);
+  });
+  it('fills in the start of a night that is already under way, but not a night that has gone', () => {
+    const later = { t: [5 * H, 6 * H, 7 * H], cover: [0.4, 0.6, 0.8] };
+    const n = nightCover(later, 0, 6.5 * H)!;
+    expect(n(H)).toBeCloseTo(0.4);
+    expect(n(6 * H)).toBeCloseTo(0.6);
+    expect(nightCover(later, 0, 4 * H)).toBeNull();
+    expect(nightCover({ t: [], cover: [] }, 0, H)).toBeNull();
   });
   it('is only used when it covers the whole night', () => {
     expect(nightCover(c, 0, 1.9 * H)!(H)).toBe(0.5);

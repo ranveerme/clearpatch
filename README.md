@@ -23,7 +23,7 @@ Open http://localhost:5173.
 2. **Check the map.** Trees are green and buildings are blue. If a tree has gone, or a new shed has appeared, use *Clear an area*, *Add tree* or *Add building*.
 3. **Look at tonight.** The strip runs from sunset to sunrise and shows when it is properly dark, when the Moon is up, and how much cloud is forecast. The further the cloud hangs down, the more of the sky it covers. The same strip sits under every target, so you can compare them.
 4. **Set your camera and focal length** under *Your camera*, so targets that suit your framing come first.
-5. **Pick a target.** It opens to show the session step by step, and a real photograph of that patch of sky with your camera frame drawn on it.
+5. **Pick a target.** It opens to show the session step by step, and an infrared survey picture of that patch of sky with your camera frame drawn on it. If your lens doesn't suit the target, it suggests a focal length that would.
 6. **Open the garden view** to stand at your tripod and look up. Drag to look around, scroll to zoom, and press Play to run through the night.
 
 *Skyline* shows the same thing flattened out, and *Red light* protects your night vision. You can download the skyline as a `.hrz` file for [N.I.N.A.](https://nighttime-imaging.eu)
@@ -53,9 +53,9 @@ There is no Clearpatch server. Your spot and your changes are kept in your brows
 
 ## Clouds
 
-The forecast covers about two weeks. Targets that are up during clear hours rank higher. The button beside the view tabs shows the cloud at the time on the slider. Press it to hide the clouds everywhere and rank targets as if the sky were clear.
+The forecast covers about nine days: hourly for the first two or three, then every six hours. For a night already under way, hours that have passed use the current cloud. Targets that are up during clear hours rank higher. The button beside the view tabs shows the cloud at the time on the slider. Press it to hide the clouds everywhere and rank targets as if the sky were clear.
 
-The forecast gives one figure for the whole sky each hour, so the amount of cloud in the pictures is real but the shapes are made up. A gap in the drawn cloud does not mean there will be a gap there.
+The forecast gives one figure for the whole sky at a time, so the amount of cloud in the pictures is real but the shapes are made up. A gap in the drawn cloud does not mean there will be a gap there.
 
 ## How it works
 
@@ -78,13 +78,13 @@ npm run data    # rebuild the star and target catalogues
 
 ### Hosting it
 
-`npm run build` makes a static site in `dist`. The global tree-height files can't be read directly by a web page, so `npm run dev` and `npm run preview` pass those requests through. On static hosting, set up the same pass-through and build with `VITE_CANOPY_BASE` pointing at it. Without it, England still works fully, and other places fall back to OpenStreetMap trees.
+`npm run build` makes a static site in `dist`. Before you share the address:
 
-Address search uses Esri's geocoding service, because it knows far more house numbers than OpenStreetMap. It currently answers without a key, but Esri's documentation lists one as required. Before you host this for other people, create an ArcGIS key and build with `VITE_ESRI_TOKEN` set to it. The key will be visible in the page, so restrict it to your site. If Esri does not answer, suggestions come from OpenStreetMap instead.
+1. **Get a free ArcGIS key.** Address search and the satellite photo come from Esri, whose terms ask public sites to use a key. Create one with the *basemaps* and *geocoding* privileges, and restrict it to your web address, because visitors can see it. Copy `.env.example` to `.env`, put the key in `VITE_ESRI_TOKEN`, and build again.
+2. **Pass through the tree-height files.** A web page can't read them directly, so `npm run dev` and `npm run preview` do it for you. On your host, set up the same pass-through and build with `VITE_CANOPY_BASE` pointing at it. Without it, England still works fully, and other places fall back to OpenStreetMap trees.
+3. **Set your own links** in `src/support.ts`: a donation page and an affiliate scheme. Both stay hidden until you fill them in, and the shop links are labelled as adverts.
 
-Cloud forecasts come from Open-Meteo's free service, which is for non-commercial use and under 10,000 calls a day. A site with adverts or subscriptions needs their paid plan.
-
-If you expect many visitors, check the usage policies of the free map services first, or run your own.
+The data sources were chosen so that a site that earns money can use them. One needs care as you grow: building outlines come from [Private.coffee](https://overpass.private.coffee), which welcomes commercial use, with the main OpenStreetMap query server as a backup. That second server asks commercial sites to run their own or pay for one, so do that if you get busy.
 
 ## Ideas for later
 
@@ -98,11 +98,11 @@ Code is under the [MIT licence](LICENSE). Data keeps its own terms:
 - Global tree heights: Meta and World Resources Institute, [CC BY 4.0](https://registry.opendata.aws/dataforgood-fb-forests/)
 - Address search: Esri, with [Photon](https://photon.komoot.io) as backup
 - Buildings and trees: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL
-- Satellite imagery: Esri, Maxar, Earthstar Geographics
+- Satellite imagery: Powered by Esri. Esri, Maxar, Earthstar Geographics
 - Hills: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS
-- Cloud forecast: [Weather data by Open-Meteo.com](https://open-meteo.com/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Cloud forecast: based on data from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - Targets: [OpenNGC](https://github.com/mattiaverga/OpenNGC), CC BY-SA 4.0. `public/data/targets.json` is adapted from it and carries the same licence.
 - Stars and constellations: [d3-celestial](https://github.com/ofrohn/d3-celestial), BSD
-- Sky photographs: Digitized Sky Survey, served by [CDS Strasbourg](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)
+- Sky pictures: [unWISE / NASA/JPL-Caltech / D. Lang (Perimeter Institute)](https://unwise.me/), CC BY 4.0, served by [CDS Strasbourg](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)
 - British grid shifts: OSTN15, © Ordnance Survey
 - Positions: [Astronomy Engine](https://github.com/cosinekitty/astronomy)

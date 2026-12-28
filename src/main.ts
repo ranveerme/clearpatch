@@ -17,6 +17,7 @@ import { nightGradient, nightPercent, nightPicture, skyDome } from './ui/graphic
 import { PAGE, renderList } from './ui/list';
 import { MapView, type Tool } from './ui/map';
 import { SkylineView } from './ui/skyline';
+import { AFFILIATE_LINK, DONATE_URL, PRODUCTS, SHOP_LABEL, SHOP_NOTE, shopLink } from './support';
 import type { Constellations, GardenView, Star } from './ui/garden';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -212,12 +213,13 @@ async function replan() {
 function cloudNote(known: boolean): string {
   if (known && !cloudsOn) return 'Clouds are hidden, so targets are ranked as if the sky were clear.';
   if (known) {
-    const far = +night!.start - Date.now() > 5 * 864e5 ? 'This far ahead, treat it as a rough guide. ' : '';
-    return `${far}Weather data by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>. The amount of cloud is the forecast, but the shapes in the pictures are made up.`;
+    const far = +night!.start - Date.now() > 2 * 864e5 ? 'This far ahead, treat it as a rough guide. ' : '';
+    const past = +night!.start < forecast!.clouds!.t[0] ? 'Hours that have already passed use the current cloud. ' : '';
+    return `${far}${past}Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>. The amount of cloud is the forecast, but the shapes in the pictures are made up.`;
   }
   if (!forecast || forecast.state === 'loading') return 'Getting the cloud forecast.';
   return forecast.state === 'failed' ? 'The cloud forecast could not be loaded, so targets are ranked as if the sky were clear.'
-    : 'There is no cloud forecast for this night. It reaches about two weeks ahead.';
+    : 'There is no cloud forecast for this night. It reaches about nine days ahead.';
 }
 
 // ---------- drawing ----------
@@ -439,6 +441,12 @@ $('#play').addEventListener('click', () => {
   };
   playing = requestAnimationFrame(step);
 });
+
+$('#shops').innerHTML = `<b>${SHOP_LABEL}</b> ${(Object.keys(PRODUCTS) as (keyof typeof PRODUCTS)[]).map((k) => shopLink(k)).join('')}`;
+$('#shopNote').textContent = SHOP_NOTE;
+$('#shops').hidden = $('#shopNote').hidden = !AFFILIATE_LINK;
+$('#donate').hidden = !DONATE_URL;
+$<HTMLAnchorElement>('#donate').href = DONATE_URL;
 
 window.addEventListener('resize', () => { if (night) drawList(); });
 

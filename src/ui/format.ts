@@ -44,10 +44,13 @@ export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-/** A real survey photograph of this patch of sky, at the size your camera would frame. */
+/**
+ * A real survey picture of this patch of sky, at the size your camera would frame.
+ * unWISE may be used on sites that earn money. The better-known Digitized Sky Survey may not.
+ */
 export function surveyImage(ra: number, dec: number, fovW: number, fovH: number, width: number): string {
   const q = new URLSearchParams({
-    hips: 'CDS/P/DSS2/color', projection: 'TAN', format: 'jpg', ra: String(ra), dec: String(dec),
+    hips: 'CDS/P/unWISE/color-W2-W1W2-W1', projection: 'TAN', format: 'jpg', ra: String(ra), dec: String(dec),
     fov: Math.max(fovW, fovH).toFixed(4), width: String(width), height: String(Math.round((width * fovH) / fovW)),
   });
   return `https://alasky.cds.unistra.fr/hips-image-services/hips2fits?${q}`;

@@ -7,6 +7,7 @@ import { altAz, altitudeOf, bodyDirection, fromRaDec, skyRotation, toHorizontal,
 import { fieldOfView, type Plan, type Rig } from '../sky/planner';
 import { cloudField, edges, N as CLOUD_SIZE } from './clouds';
 import { clock, surveyImage } from './format';
+import { photoTile } from '../data/imagery';
 
 const RAD = Math.PI / 180;
 const SKY = 1000;
@@ -569,7 +570,7 @@ async function aerialPhoto(s: Surface): Promise<T.Texture> {
   for (let y = Math.floor(a.y); y <= b.y; y++) for (let x = Math.floor(a.x); x <= b.x; x++) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+    img.src = photoTile(z, x, y);
     jobs.push(img.decode().then(() => g.drawImage(img, (x - a.x) * k, (y - a.y) * ky, k + 1, ky + 1), () => undefined));
   }
   await Promise.all(jobs);

@@ -1,5 +1,6 @@
 import L from 'leaflet';
 import type { LatLon } from '../geo/local';
+import { PHOTO_TILES } from '../data/imagery';
 import { Kind, RADIUS, SIZE, type Edit, type Surface } from '../scene/surface';
 import type { Plan, Point } from '../sky/planner';
 import { cloudImage } from './clouds';
@@ -29,9 +30,9 @@ export class MapView {
   constructor(el: HTMLElement, private ev: MapEvents) {
     this.map = L.map(el, { center: [53.5, -2], zoom: 6, zoomControl: false, maxZoom: 21 });
     L.control.zoom({ position: 'topright' }).addTo(this.map);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    L.tileLayer(PHOTO_TILES, {
       maxNativeZoom: 19, maxZoom: 21,
-      attribution: 'Imagery © Esri, Maxar, Earthstar Geographics · Map data © OpenStreetMap contributors · Contains Environment Agency data © Crown copyright',
+      attribution: '<a href="https://www.esri.com" target="_blank" rel="noopener">Powered by Esri</a> · Imagery © Esri, Maxar, Earthstar Geographics · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Contains Environment Agency data © Crown copyright',
     }).addTo(this.map);
     this.map.attributionControl.setPrefix(false);
     // Photo, then heights, then cloud, then your target and tripod on top.

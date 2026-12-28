@@ -32,7 +32,7 @@ h2 { font-size: 1.0625rem; font-weight: 700; margin: 0; }
 
 .find { display: grid; gap: 10px; padding: 0 10px; }
 .find.again { margin-bottom: 10px; }
-[data-stage=ready] .find:not(.again), [data-stage=welcome] .sections, [data-stage=ready] .lead { display: none; }
+[data-stage=ready] .find:not(.again), [data-stage=welcome] :is(.sections, #shops, #shopNote), [data-stage=ready] .lead { display: none; }
 .lead { font-size: 1.5rem; line-height: 1.25; font-weight: 600; text-wrap: balance; padding: 12px 0 8px; }
 .find label { display: block; color: var(--soft); margin-bottom: 6px; }
 .field { display: flex; gap: 8px; position: relative; }
@@ -123,6 +123,13 @@ dl { margin: 0; display: grid; gap: 4px; }
 dl div { display: grid; grid-template-columns: 140px 1fr; }
 dt { color: var(--soft); } dd { margin: 0; }
 .more { width: 100%; margin-top: 12px; }
+figcaption a, .shop a { color: inherit; }
+.gear { font-size: .9375rem; }
+.shop { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .gear .shop { margin-top: 6px; }
+.shop b { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font-size: .8125rem; font-weight: 650; color: var(--soft); }
+.panel > footer { display: grid; gap: 10px; padding: 20px 10px 0; font-size: .9375rem; color: var(--soft); }
+.panel > footer summary { cursor: pointer; } .panel > footer details p { margin-top: 8px; }
+.donate { justify-self: start; background: var(--raise); color: var(--text); text-decoration: none; border-radius: 6px; padding: 8px 14px; } .donate:hover { background: var(--line); }
 
 .stage { position: relative; overflow: hidden; background: var(--ink); }
 .view { position: absolute; inset: 0; }

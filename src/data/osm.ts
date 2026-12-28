@@ -1,10 +1,10 @@
 /** Buildings, single trees, woods and hedges from OpenStreetMap. */
 import type { LatLon } from '../geo/local';
 
+/** The first server welcomes sites that earn money, so it goes first. The second is a backup for when it is down. */
 const SERVERS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  { url: 'https://overpass.private.coffee/api/interpreter', wait: 6000 },
+  { url: 'https://overpass-api.de/api/interpreter', wait: 15000 },
 ];
 
 export interface OsmShape { kind: 'building' | 'wood' | 'hedge'; height: number; ring: LatLon[] }
@@ -61,11 +61,11 @@ export async function fetchOsm(site: LatLon, radius: number, signal?: AbortSigna
   const query = `[out:json][timeout:20];(way[building]${at};relation[building]${at};node[natural=tree]${at};`
     + `way[natural=wood]${at};way[landuse=forest]${at};way[barrier=hedge]${at};);out tags geom;`;
   let last: unknown;
-  for (const url of SERVERS) {
+  for (const { url, wait } of SERVERS) {
     try {
       const res = await fetch(url, {
         method: 'POST', body: new URLSearchParams({ data: query }),
-        signal: AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]),
+        signal: AbortSignal.any([AbortSignal.timeout(wait), ...(signal ? [signal] : [])]),
       });
       if (!res.ok) throw new Error(`Overpass ${res.status}`);
       return parseOverpass((await res.json()).elements);

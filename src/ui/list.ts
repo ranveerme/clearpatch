@@ -5,6 +5,7 @@ import { clock, duration, esc, steps, surveyImage } from './format';
 import type { Cover } from '../data/weather';
 import { CLOUD_ICON } from './clouds';
 import { nightPercent } from './graphics';
+import { gearTip } from '../support';
 
 export const PAGE = 12;
 
@@ -24,9 +25,9 @@ function frameSvg(plan: Plan, rig: Rig): string {
   // A little wider than the camera, so you can see what falls just outside the frame.
   const zoom = 1.25, W = 360, H = Math.round((W * f.h) / f.w);
   const inner = { w: W / zoom, h: H / zoom };
-  return `<figure class="frame"><img src="${esc(surveyImage(t.ra, t.dec, f.w * zoom, f.h * zoom, 720))}" width="${W}" height="${H}" alt="Survey photograph of ${esc(t.name ?? t.code)}" loading="lazy">
+  return `<figure class="frame"><img src="${esc(surveyImage(t.ra, t.dec, f.w * zoom, f.h * zoom, 720))}" width="${W}" height="${H}" alt="Infrared survey picture of ${esc(t.name ?? t.code)}" loading="lazy">
     <svg viewBox="0 0 ${W} ${H}" aria-hidden="true"><rect x="${(W - inner.w) / 2}" y="${(H - inner.h) / 2}" width="${inner.w}" height="${inner.h}"/></svg>
-    <figcaption>The outline is your camera frame. Image: Digitized Sky Survey, a professional long exposure.</figcaption></figure>`;
+    <figcaption>The outline is your camera frame. This picture is infrared, so colours and nebulae will look different in yours. Image: <a href="https://unwise.me/" target="_blank" rel="noopener">unWISE / NASA/JPL-Caltech / D. Lang (Perimeter Institute)</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</figcaption></figure>`;
 }
 
 function detail(p: Plan, night: Night, rig: Rig): string {
@@ -43,6 +44,7 @@ function detail(p: Plan, night: Night, rig: Rig): string {
   return `<div class="detail"><ol class="steps">${session.join('')}</ol>
     <button class="primary" data-garden>See it from your garden</button>
     ${frameSvg(p, rig)}
+    ${gearTip(t, rig)}
     <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
 }
 
