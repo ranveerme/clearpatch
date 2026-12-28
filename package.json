@@ -1,0 +1,32 @@
+{
+  "name": "clearpatch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Find out what you can photograph in the night sky from your own back garden, with the trees and houses in the way.",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "data": "node scripts/build-catalog.mjs && node scripts/build-ostn15.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.0",
+    "@photostructure/tz-lookup": "^11.8.0",
+    "astronomy-engine": "^2.1.19",
+    "geotiff": "^3.0.5",
+    "leaflet": "^1.9.4",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
