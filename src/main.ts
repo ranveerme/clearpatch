@@ -27,7 +27,7 @@ const saved = {
   site: null as LatLon | null, name: '', edits: [] as Edit[],
   sensor: '23.5x15.6', focal: 400, minAlt: 20, margin: 2, kind: 'galaxy',
 };
-// Everything stays in this browser. Nothing about you is sent to a Clearpatch server, because there isn't one.
+// Everything stays in this browser. The site's own server only passes tree-height files through, and stores nothing.
 try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* start fresh */ }
 // A looked-up address is only shown, never stored. What gets saved is the spot you place yourself.
 let placed = true;

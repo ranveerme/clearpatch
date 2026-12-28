@@ -5,5 +5,5 @@
     "strict": true, "noUnusedLocals": true, "noUnusedParameters": true,
     "resolveJsonModule": true, "skipLibCheck": true, "noEmit": true, "isolatedModules": true
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "worker", "vite.config.ts", "cloudflare.config.ts"]
 }

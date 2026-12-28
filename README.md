@@ -8,7 +8,7 @@ Planetarium apps tell you what is above the horizon. In a garden, the real horiz
 
 ## Run it
 
-You need [Node.js](https://nodejs.org) 22 or later. There are no accounts or API keys.
+You need [Node.js](https://nodejs.org) 22.19 or later. There are no accounts or API keys.
 
 ```bash
 npm install
@@ -49,7 +49,7 @@ Distant hills come from open elevation tiles. The satellite photo is only a pict
 
 ## Privacy
 
-There is no Clearpatch server. Your spot and your changes are kept in your browser. The address you type is not saved, only the spot you click. The weather service gets your position rounded to about a kilometre. To fetch the data, your browser sends the location, and the address as you type it, to the services listed below.
+Nothing about you is stored outside your browser. Your spot and your changes are kept in your browser. The address you type is not saved, only the spot you click. The weather service gets your position rounded to about a kilometre. To fetch the data, your browser sends the location, and the address as you type it, to the services listed below. Outside England, the tree heights come through the website itself, which passes the request on and keeps no logs.
 
 ## Clouds
 
@@ -66,6 +66,7 @@ src/scene    surface.ts merges the sources into a 301 x 301 m height grid
              horizon.ts turns that grid into a skyline, every half degree
 src/sky      night.ts finds darkness and positions, planner.ts finds and scores clear windows
 src/ui       map, skyline chart, target list and 3D garden
+worker       passes the global tree-height files through to the page
 ```
 
 The score combines clear time, height in the sky, brightness, fit in your frame, and moonlight. See `planTarget` in `src/sky/planner.ts`.
@@ -78,11 +79,20 @@ npm run data    # rebuild the star and target catalogues
 
 ### Hosting it
 
-`npm run build` makes a static site in `dist`. Before you share the address:
+The project is set up for [Cloudflare Workers](https://developers.cloudflare.com/workers/static-assets/). The free plan is enough to start: the pages themselves are free and unlimited, and only tree heights outside England count towards its 100,000 requests a day. Each new spot there uses about 20.
 
-1. **Get a free ArcGIS key.** Address search and the satellite photo come from Esri, whose terms ask public sites to use a key. Create one with the *basemaps* and *geocoding* privileges, and restrict it to your web address, because visitors can see it. Copy `.env.example` to `.env`, put the key in `VITE_ESRI_TOKEN`, and build again.
-2. **Pass through the tree-height files.** A web page can't read them directly, so `npm run dev` and `npm run preview` do it for you. On your host, set up the same pass-through and build with `VITE_CANOPY_BASE` pointing at it. Without it, England still works fully, and other places fall back to OpenStreetMap trees.
-3. **Set your own links** in `src/support.ts`: a donation page and an affiliate scheme. Both stay hidden until you fill them in, and the shop links are labelled as adverts.
+1. **Get a free ArcGIS key.** Address search and the satellite photo come from Esri, whose terms ask public sites to use a key. Create one with the *basemaps* and *geocoding* privileges, and restrict it to your web address, because visitors can see it. Copy `.env.example` to `.env` and put the key in `VITE_ESRI_TOKEN`.
+2. **Set your own links** in `src/support.ts`: a donation page and an affiliate scheme. Both stay hidden until you fill them in, and the shop links are labelled as adverts.
+3. **Sign in and put it online.** The address will look like `clearpatch.your-name.workers.dev`. To change the first part, edit `name` in `cloudflare.config.ts`.
+
+```bash
+npx cf auth login
+npm run deploy
+```
+
+To check everything first without uploading, run `npx cf deploy --dry-run`.
+
+Using another host? Upload the `assets` folder that `npm run build` makes inside `.cloudflare/output/v1/workers/default`. Tree heights outside England need `worker/index.ts` or something like it. Without it, those places fall back to OpenStreetMap trees. If you run it at a different address, set `VITE_CANOPY_BASE`.
 
 The data sources were chosen so that a site that earns money can use them. One needs care as you grow: building outlines come from [Private.coffee](https://overpass.private.coffee), which welcomes commercial use, with the main OpenStreetMap query server as a backup. That second server asks commercial sites to run their own or pay for one, so do that if you get busy.
 

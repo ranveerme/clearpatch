@@ -1,18 +1,14 @@
-import { defineConfig } from 'vite';
+import { cloudflare } from '@cloudflare/vite-plugin';
+import { defineConfig, loadEnv } from 'vite';
 
-// The global tree-height files don't allow direct reads from a web page, so the
-// local server passes requests through. See "Hosting it" in the README.
-const canopyProxy = {
-  '/canopy': {
-    target: 'https://dataforgood-fb-data.s3.amazonaws.com',
-    changeOrigin: true,
-    rewrite: (p: string) => p.replace(/^\/canopy/, '/forests/v2/global/dinov3_global_chm_v2_ml3/chm'),
-  },
-};
-
-export default defineConfig({
-  base: './',
-  server: { proxy: canopyProxy },
-  preview: { proxy: canopyProxy },
-  build: { chunkSizeWarningLimit: 900 },
+export default defineConfig(({ command, mode }) => {
+  if (command === 'build' && !process.env.VITEST && !loadEnv(mode, process.cwd()).VITE_ESRI_TOKEN) {
+    console.warn('\nNo VITE_ESRI_TOKEN set. That is fine on your own computer, but add one before you put the site online. See the README.\n');
+  }
+  return {
+    base: './',
+    // Runs worker/index.ts beside the page, the same way on your computer as on Cloudflare. No account is needed.
+    plugins: process.env.VITEST ? [] : [cloudflare()],
+    build: { chunkSizeWarningLimit: 900 },
+  };
 });
