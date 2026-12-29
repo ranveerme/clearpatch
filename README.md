@@ -1,5 +1,7 @@
 # Clearpatch
 
+**Try it: [clearpatch.live](https://clearpatch.live)**
+
 Find out what you can photograph in the night sky from your own back garden, with the trees and houses in the way.
 
 ![Garden view: Andromeda setting towards the trees, with some cloud about](docs/garden.jpg)
@@ -83,7 +85,8 @@ The project is set up for [Cloudflare Workers](https://developers.cloudflare.com
 
 1. **Get a free ArcGIS key.** Address search and the satellite photo come from Esri, whose terms ask public sites to use a key. Create one with the *basemaps* and *geocoding* privileges, and restrict it to your web address, because visitors can see it. Copy `.env.example` to `.env` and put the key in `VITE_ESRI_TOKEN`.
 2. **Set your own links** in `src/support.ts`: a donation page and an affiliate scheme. Both stay hidden until you fill them in, and the shop links are labelled as adverts.
-3. **Sign in and put it online.** The address will look like `clearpatch.your-name.workers.dev`. To change the first part, edit `name` in `cloudflare.config.ts`.
+3. **Set your address** in `cloudflare.config.ts`. Replace the `domains` with one in your own Cloudflare account, or delete that line to get a free address like `clearpatch.your-name.workers.dev`. The first part comes from `name`.
+4. **Sign in and put it online.**
 
 ```bash
 npx cf auth login
