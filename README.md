@@ -51,7 +51,9 @@ Distant hills come from open elevation tiles. The satellite photo is only a pict
 
 ## Privacy
 
-Nothing about you is stored outside your browser. Your spot and your changes are kept in your browser. The address you type is not saved, only the spot you click. The weather service gets your position rounded to about a kilometre, and the satellite service to about 10 kilometres. To fetch the data, your browser sends the location, and the address as you type it, to the services listed below. Outside England, the tree heights come through the website itself, which passes the request on and keeps no logs.
+There are no accounts or cookies. Your spot and your changes are kept in your browser. The address you type is not saved, only the spot you click. The weather service gets your position rounded to about a kilometre, and the satellite service to about 10 kilometres. To fetch the data, your browser sends the location, and the address as you type it, to the services listed below. Outside England, the tree heights come through the website itself, which passes the request on and keeps no logs.
+
+Visits to clearpatch.live are counted with Cloudflare Web Analytics: country, kind of browser, and the site that linked there. It sets no cookies, is never sent an address or a spot, and is skipped if your browser asks not to be tracked. Your own copy counts nothing unless you set `VITE_STATS_TOKEN`.
 
 ## Clouds
 
