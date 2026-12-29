@@ -14,13 +14,13 @@ export const DONATE_URL: string = 'https://ko-fi.com/clearpatch';
  */
 export const AFFILIATE_LINK = '';
 
-const SHOP = 'https://www.firstlightoptics.com/';
+const SHOP = 'https://www.astroshop.eu/';
 
 export const PRODUCTS = {
-  tracker: { page: 'star-tracker-astronomy-mounts.html', text: 'Star trackers' },
-  refractor: { page: 'refractors.html', text: 'Refractor telescopes' },
-  reflector: { page: 'reflectors.html', text: 'Reflector telescopes' },
-  camera: { page: 'astronomy-cameras.html', text: 'Astronomy cameras' },
+  tracker: { page: 'mounts-accessories/mounts/camera-mounts/15_55_10_50', text: 'Star trackers' },
+  refractor: { page: 'telescopes/10/a,Teleskope.Optik.Typ=Refractor', text: 'Refractor telescopes' },
+  reflector: { page: 'telescopes/10/a,Teleskope.Optik.Typ=Reflector', text: 'Reflector telescopes' },
+  camera: { page: 'astrophotography/cameras/astronomical-cameras/15_35_10_10', text: 'Astronomy cameras' },
 } as const;
 
 /** A template that takes the address inside a query needs it encoded. One that starts with it does not. */
@@ -36,7 +36,7 @@ export function shopLink(id: keyof typeof PRODUCTS, text: string = PRODUCTS[id].
 
 /** Shoppers must be able to tell a paid link before they click it, so every group of links starts with this. */
 export const SHOP_LABEL = 'Ad';
-export const SHOP_NOTE = 'Clearpatch earns a commission if you buy from First Light Optics through these links. The shop has its own privacy rules.';
+export const SHOP_NOTE = 'Clearpatch earns a commission if you buy from Astroshop through these links. The shop has its own privacy rules.';
 
 /** A focal length that shows the target at a good size, or null when yours already does. */
 export function betterFocal(t: Pick<Target, 'maj'>, rig: Rig): number | null {
