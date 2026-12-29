@@ -5,7 +5,8 @@ import { Kind, RADIUS, SIZE, type Surface } from '../scene/surface';
 import { TELESCOPE_HEIGHT, horizonAt, type Horizon } from '../scene/horizon';
 import { altAz, altitudeOf, bodyDirection, fromRaDec, skyRotation, toHorizontal, type Night, type Vec } from '../sky/night';
 import { fieldOfView, type Plan, type Rig } from '../sky/planner';
-import { cloudField, edges, N as CLOUD_SIZE } from './clouds';
+import type { Cover } from '../data/weather';
+import { cloudField, N as CLOUD_SIZE } from './clouds';
 import { clock, surveyImage } from './format';
 import { photoTile } from '../data/imagery';
 
@@ -47,7 +48,7 @@ export class GardenView {
   private frameKey = '';
   private trackPath: Plan['path'] | undefined;
   private moonLit = -1;
-  private ctx: { night: Night; horizon: Horizon; plans: Plan[]; selected: Plan | null; time: number; rig: Rig; cloud: number | null } | null = null;
+  private ctx: { night: Night; horizon: Horizon; plans: Plan[]; selected: Plan | null; time: number; rig: Rig; cloud: Cover | null } | null = null;
 
   constructor(private el: HTMLElement, private starRows: Star[], private con: Constellations, private onSelect: (id: string) => void) {
     this.renderer = new T.WebGLRenderer({ antialias: true });
@@ -103,7 +104,7 @@ export class GardenView {
     this.sky.matrixWorldNeedsUpdate = true;
     this.placeMoon(when);
     this.clouds.visible = !!ctx.cloud;
-    this.clouds.material.uniforms.edge.value.set(...edges(ctx.cloud ?? 0));
+    if (ctx.cloud) this.fillClouds(ctx.cloud, ctx.time);
     this.light(altitudeOf(A.Body.Sun, when, ctx.night.observer));
     if (fresh && ctx.selected) this.lookWide();
     this.draw();
@@ -153,6 +154,13 @@ export class GardenView {
     return mesh;
   }
 
+  /** How much cloud lies in each direction: round the compass across, horizon to overhead up. */
+  private fillClouds(cover: Cover, t: number) {
+    const map = this.clouds.material.uniforms.amount.value as T.DataTexture, d = map.image.data as Uint8Array;
+    for (let j = 0; j < 9; j++) for (let i = 0; i < 32; i++) d[j * 32 + i] = 255 * cover(t, (i + 0.5) * 11.25, (j + 0.5) * 10);
+    map.needsUpdate = true;
+  }
+
   /** A flat layer of cloud seen from below, in front of the stars and behind the garden. */
   private makeClouds() {
     const map = new T.DataTexture(cloudField(), CLOUD_SIZE, CLOUD_SIZE, T.RedFormat);
@@ -161,11 +169,14 @@ export class GardenView {
     map.minFilter = T.LinearMipmapLinearFilter;
     map.generateMipmaps = true;
     map.needsUpdate = true;
+    const amount = new T.DataTexture(new Uint8Array(32 * 9), 32, 9, T.RedFormat);
+    amount.wrapS = T.RepeatWrapping;
+    amount.magFilter = amount.minFilter = T.LinearFilter;
     const m = new T.ShaderMaterial({
       side: T.BackSide, transparent: true, depthWrite: false,
-      uniforms: { map: { value: map }, edge: { value: new T.Vector2(1, 2) }, tint: { value: new T.Color() } },
+      uniforms: { map: { value: map }, amount: { value: amount }, tint: { value: new T.Color() } },
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-      fragmentShader: 'uniform sampler2D map; uniform vec2 edge; uniform vec3 tint; varying vec3 d; void main(){ vec3 n = normalize(d); if (n.y < -.02) discard; float v = texture2D(map, n.xz / (max(n.y, 0.) + .16) * .3).r; float a = smoothstep(edge.x, edge.y, v); gl_FragColor = vec4(tint * (.7 + .5 * v), a * .96);\n#include <colorspace_fragment>\n}',
+      fragmentShader: 'uniform sampler2D map, amount; uniform vec3 tint; varying vec3 d; void main(){ vec3 n = normalize(d); if (n.y < -.02) discard; float c = texture2D(amount, vec2(atan(n.x, -n.z) / 6.2831853, asin(clamp(n.y, 0., 1.)) / 1.5707963)).r; float v = texture2D(map, n.xz / (max(n.y, 0.) + .16) * .3).r; float s = max(.001, min(.12, min(c, 1. - c))); float a = c > .99 ? 1. : c < .01 ? 0. : smoothstep(1. - c - s, 1. - c + s, v); gl_FragColor = vec4(tint * (.7 + .5 * v), a * .96);\n#include <colorspace_fragment>\n}',
     });
     const mesh = new T.Mesh(new T.SphereGeometry(SKY * 1.9, 48, 32), m);
     mesh.renderOrder = 5;

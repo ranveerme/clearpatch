@@ -30,7 +30,7 @@ Open http://localhost:5173.
 
 *Skyline* shows the same thing flattened out, and *Red light* protects your night vision. You can download the skyline as a `.hrz` file for [N.I.N.A.](https://nighttime-imaging.eu)
 
-![Map: measured trees and buildings, under the forecast cloud](docs/map.jpg)
+![Map: measured trees and buildings, and where to point for Andromeda](docs/map.jpg)
 
 ## How it knows what is around you
 
@@ -51,13 +51,19 @@ Distant hills come from open elevation tiles. The satellite photo is only a pict
 
 ## Privacy
 
-Nothing about you is stored outside your browser. Your spot and your changes are kept in your browser. The address you type is not saved, only the spot you click. The weather service gets your position rounded to about a kilometre. To fetch the data, your browser sends the location, and the address as you type it, to the services listed below. Outside England, the tree heights come through the website itself, which passes the request on and keeps no logs.
+Nothing about you is stored outside your browser. Your spot and your changes are kept in your browser. The address you type is not saved, only the spot you click. The weather service gets your position rounded to about a kilometre, and the satellite service to about 10 kilometres. To fetch the data, your browser sends the location, and the address as you type it, to the services listed below. Outside England, the tree heights come through the website itself, which passes the request on and keeps no logs.
 
 ## Clouds
 
-The forecast covers about nine days: hourly for the first two or three, then every six hours. For a night already under way, hours that have passed use the current cloud. Targets that are up during clear hours rank higher. The button beside the view tabs shows the cloud at the time on the slider. Press it to hide the clouds everywhere and rank targets as if the sky were clear.
+The forecast covers about nine days: hourly for the first two or three, then every six hours. For a night already under way, hours that have passed use the current cloud. Targets that are up during clear hours rank higher. The button beside the view tabs shows the cloud at the time on the slider. Press it to hide the clouds in the sky views and rank targets as if the sky were clear.
 
-The forecast gives one figure for the whole sky at a time, so the amount of cloud in the pictures is real but the shapes are made up. A gap in the drawn cloud does not mean there will be a gap there.
+Cloud is worked out by direction. The app reads low, middle and high cloud at nine places up to 35 km away, and looks up each layer where your line of sight meets it. So a target in the clear north can beat one in the cloudy south. Low cloud is only seen close by, so it is usually much the same all round.
+
+The amounts are the forecast, but nobody can predict where each cloud will be hours ahead, so the exact shapes in the skyline and garden view are made up.
+
+For real clouds, press *Live clouds* on the map. It plays the last two hours from the weather satellite, usually up to 30 to 90 minutes ago, so you can see what is heading your way. It covers Europe, Africa and the Americas. The finest detail is 1 to 3 km.
+
+![Live clouds: real cloud over southern England at night, from the satellite](docs/clouds.jpg)
 
 ## How it works
 
@@ -114,6 +120,7 @@ Code is under the [MIT licence](LICENSE). Data keeps its own terms:
 - Satellite imagery: Powered by Esri. Esri, Maxar, Earthstar Geographics
 - Hills: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS
 - Cloud forecast: based on data from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Satellite pictures: contains modified [EUMETSAT](https://view.eumetsat.int/) Meteosat data, CC BY 4.0, and NOAA GOES served by [NASA GIBS](https://earthdata.nasa.gov/gibs)
 - Targets: [OpenNGC](https://github.com/mattiaverga/OpenNGC), CC BY-SA 4.0. `public/data/targets.json` is adapted from it and carries the same licence.
 - Stars and constellations: [d3-celestial](https://github.com/ofrohn/d3-celestial), BSD
 - Sky pictures: [unWISE / NASA/JPL-Caltech / D. Lang (Perimeter Institute)](https://unwise.me/), CC BY 4.0, served by [CDS Strasbourg](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)

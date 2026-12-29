@@ -4,9 +4,12 @@ import { BINS, type Horizon } from '../scene/horizon';
 import { Kind } from '../scene/surface';
 import type { Plan, Point } from '../sky/planner';
 import { blockerName, clock, direction } from './format';
-import { cloudImage } from './clouds';
+import type { Cover } from '../data/weather';
+import { density, noiseAt } from './clouds';
 import { COLORS } from './map';
 
+/** Size of the cloud picture, stretched to fit: about 0.8 degrees across and up. */
+const CW = 480, CH = 120;
 const PAD = { l: 44, r: 16, t: 84, b: 34 };
 const FILL: Record<number, string> = { [Kind.Tree]: COLORS.tree, [Kind.Building]: COLORS.building, [Kind.Hill]: COLORS.hill, [Kind.Open]: COLORS.hill };
 
@@ -15,12 +18,13 @@ export class SkylineView {
   private tip: HTMLElement;
   private svg: SVGSVGElement;
   private centre = 180;
+  private sky: { cover: Cover; t: number } | null = null;
 
   constructor(private el: HTMLElement) {
     el.innerHTML = `<div class="legend">
       <span><i style="background:${COLORS.tree}"></i>Trees and hedges</span><span><i style="background:${COLORS.building}"></i>Buildings</span>
       <span><i style="background:${COLORS.hill}"></i>Ground and hills</span><span><i class="line" style="background:${COLORS.target}"></i>Your target, solid while in view</span></div>
-      <div class="clouds" hidden></div>
+      <canvas class="clouds" width="${CW}" height="${CH}" hidden></canvas>
       <svg role="img" aria-label="Skyline all the way round your tripod"></svg><div class="tip" hidden></div>`;
     this.svg = el.querySelector('svg')!;
     this.tip = el.querySelector('.tip')!;
@@ -34,10 +38,23 @@ export class SkylineView {
     this.draw();
   }
 
-  setClouds(cover: number | null) {
-    const c = this.el.querySelector<HTMLElement>('.clouds')!;
-    c.hidden = !cover;
-    if (cover) c.style.setProperty('--clouds', cloudImage(cover));
+  /** Call before `set`, which draws them. */
+  setClouds(cover: Cover | null, t: number) { this.sky = cover && { cover, t }; }
+
+  private drawClouds() {
+    const c = this.el.querySelector<HTMLCanvasElement>('.clouds')!;
+    c.hidden = !this.sky;
+    if (!this.sky) return;
+    const { cover, t } = this.sky, ctx = c.getContext('2d')!, img = ctx.createImageData(CW, CH);
+    // The amount changes slowly across the sky, so work it out every 15 degrees and blend in between.
+    const nx = 24, ny = 6, amount = Float32Array.from({ length: (nx + 1) * (ny + 1) }, (_, i) =>
+      cover(t, ((i % (nx + 1)) * 15 + this.centre + 180) % 360, 90 - Math.floor(i / (nx + 1)) * 15));
+    for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+      const gx = (x / CW) * nx, gy = (y / CH) * ny, i = Math.floor(gx), j = Math.floor(gy), fx = gx - i, fy = gy - j, o = j * (nx + 1) + i;
+      const a = (amount[o] * (1 - fx) + amount[o + 1] * fx) * (1 - fy) + (amount[o + nx + 1] * (1 - fx) + amount[o + nx + 2] * fx) * fy;
+      img.data.set([232, 238, 241, 255 * density(noiseAt((x / CW) * 360 + this.centre + 180, 90 - ((y + 0.5) / CH) * 90), a)], (y * CW + x) * 4);
+    }
+    ctx.putImageData(img, 0, 0);
   }
 
   private size() { return { w: this.el.clientWidth, h: this.el.clientHeight }; }
@@ -57,6 +74,7 @@ export class SkylineView {
     // Keep the chosen target's track in one piece, in the middle.
     const mid = plan ? plan.path.find((p) => p.t >= (plan.best.from.t + plan.best.to.t) / 2)! : null;
     this.centre = mid ? Math.round(mid.az / 45) * 45 : south ? 0 : 180;
+    this.drawClouds();
     const x = (a: number) => this.x(a), y = (a: number) => this.y(a);
     let s = '';
     for (const alt of [0, 30, 60, 90]) s += `<line class="grid" x1="${PAD.l}" x2="${w - PAD.r}" y1="${y(alt)}" y2="${y(alt)}"/><text x="${PAD.l - 8}" y="${y(alt) + 4}" text-anchor="end">${alt}°</text>`;

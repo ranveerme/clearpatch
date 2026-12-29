@@ -1,8 +1,9 @@
 /**
- * Cloud pictures. The forecast says how much of the sky is covered, not where each cloud is,
- * so the amount is real and the shapes are made up.
+ * Cloud for the sky views. The forecast says how much cloud there is in each direction, but not where each
+ * cloud will be, so the amounts are real and the exact shapes are made up. For real shapes, see data/satellite.ts.
  */
 export const N = 256;
+const RAD = Math.PI / 180;
 let field: Uint8Array | null = null;
 
 /** Repeating soft noise, evened out so that exactly x% of it lies above the (100 - x)% mark. */
@@ -39,20 +40,11 @@ export const density = (v: number, cover: number) => {
   return k * k * (3 - 2 * k);
 };
 
-const urls = new Map<number, string>();
-/** A repeating white cloud picture for this much cover, in steps of 5%. */
-export function cloudImage(cover: number): string {
-  const step = Math.round(cover * 20);
-  let url = urls.get(step);
-  if (!url) {
-    const c = document.createElement('canvas');
-    c.width = c.height = N;
-    const ctx = c.getContext('2d')!, img = ctx.createImageData(N, N), f = cloudField();
-    for (let i = 0; i < f.length; i++) img.data.set([232, 238, 241, 255 * density(f[i] / 255, step / 20)], i * 4);
-    ctx.putImageData(img, 0, 0);
-    urls.set(step, (url = `url(${c.toDataURL()})`));
-  }
-  return url;
+/** Where a line of sight meets a flat layer of cloud, as a place in the repeating noise. Matches the garden view's shader. */
+export function noiseAt(az: number, alt: number): number {
+  const up = Math.sin(alt * RAD), out = Math.cos(alt * RAD), k = 0.3 / (up + 0.16), f = cloudField();
+  const wrap = (v: number) => Math.floor((v - Math.floor(v)) * N);
+  return f[wrap(-out * Math.cos(az * RAD) * k) * N + wrap(out * Math.sin(az * RAD) * k)] / 255;
 }
 
 export const CLOUD_ICON = '<svg class="cloud" viewBox="0 0 20 14" aria-hidden="true"><path d="M5 13a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 15 5.6 3.75 3.75 0 0 1 15.2 13z"/></svg>';

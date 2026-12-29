@@ -5,6 +5,7 @@ import type { LatLon } from './geo/local';
 import { LocalFrame } from './geo/local';
 import { locate } from './data/geocode';
 import { loadClouds, nightCover, type Clouds, type Cover } from './data/weather';
+import { loadFrame, satelliteFrames, sourceFor, type Frame } from './data/satellite';
 import { loadSurroundings, SLACK, type Loaded } from './data/load';
 import { buildSurface, cell, type Edit, type Surface } from './scene/surface';
 import { computeHorizon, openSky, toHorizonFile, type Horizon } from './scene/horizon';
@@ -107,6 +108,7 @@ async function setSite(p: LatLon, name: string, recentre: boolean) {
   saved.site = p;
   saved.name = name;
   save();
+  if (live) stopLive();
   $('#app').dataset.stage = 'ready';
   $('.find').classList.remove('again');
   $('#placeName').textContent = name;
@@ -188,6 +190,7 @@ async function replan() {
   const known = nightCover(forecast?.clouds ?? null, +night.start, +night.end);
   cover = cloudsOn ? known : null;
   $('#clouds').hidden = !known;
+  $('#live').hidden = !sourceFor(surface.site);
   plans = !placed ? [] : planNight(all, night, horizon, { minAlt: saved.minAlt, margin: saved.margin, rig: rig(), cloud: cover });
 
   const slider = $<HTMLInputElement>('#time');
@@ -215,7 +218,7 @@ function cloudNote(known: boolean): string {
   if (known) {
     const far = +night!.start - Date.now() > 2 * 864e5 ? 'This far ahead, treat it as a rough guide. ' : '';
     const past = +night!.start < forecast!.clouds!.t[0] ? 'Hours that have already passed use the current cloud. ' : '';
-    return `${far}${past}Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>. The amount of cloud is the forecast, but the shapes in the pictures are made up.`;
+    return `${far}${past}Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>. How much cloud is in each direction is the forecast, but the exact shapes in the sky views are made up.${sourceFor(surface!.site) ? ' For real clouds, press Live clouds on the map.' : ''}`;
   }
   if (!forecast || forecast.state === 'loading') return 'Getting the cloud forecast.';
   return forecast.state === 'failed' ? 'The cloud forecast could not be loaded, so targets are ranked as if the sky were clear.'
@@ -229,7 +232,7 @@ function drawList() {
   const p = shown();
   document.querySelectorAll<HTMLElement>('[data-kind]').forEach((b) => { b.classList.toggle('on', b.dataset.kind === saved.kind); b.setAttribute('aria-pressed', String(b.dataset.kind === saved.kind)); });
   $('#count').textContent = p.length ? `${p.length} in view` : '';
-  if (p.length) renderList($('#list'), p, selected, expanded, night, rig(), limit, cover);
+  if (p.length) renderList($('#list'), p, selected, expanded, night, rig(), limit);
   else $('#list').innerHTML = `<li class="empty">${!placed ? 'Your targets appear here once you have placed the tripod.' : night.dark ? 'Nothing of this type clears your skyline for 30 minutes. Try another type, another night, or move the tripod on the map.' : 'There is no darkness on this date. Try a night nearer winter.'}</li>`;
   const pct = (t: number) => (100 * (t - night!.start.getTime())) / (night!.end.getTime() - night!.start.getTime());
   const bar = (a: number, b: number, cls = '') => `<span class="${cls}" style="left:${pct(a)}%;width:${pct(b) - pct(a)}%"></span>`;
@@ -253,11 +256,10 @@ function tick() {
   const cloud = cover?.(time) ?? null;
   $('#clouds').innerHTML = `${CLOUD_ICON}<span>${cloud === null ? 'Clouds hidden' : `${Math.round(cloud * 100)}% cloud`}</span>`;
   $('#clouds').title = cloud === null ? 'Show the clouds' : 'Hide the clouds';
-  map.setClouds(cloud);
-  if (view === 'skyline') skyline.setClouds(cloud);
+  if (view === 'skyline') skyline.setClouds(cover, time);
   if (view === 'skyline') skyline.set(horizon, plan, now, night.zone, saved.minAlt, surface.site.lat < 0);
   if (view === 'garden') {
-    const ctx = { night, horizon, plans: shown(), selected: plan, time, rig: rig(), cloud };
+    const ctx = { night, horizon, plans: shown(), selected: plan, time, rig: rig(), cloud: cover };
     void openGarden().then((g) => g.update(ctx));
   }
 }
@@ -282,7 +284,61 @@ function select(id: string) {
   tick();
 }
 
+// ---------- live clouds ----------
+
+let live: AbortController | null = null;
+function stopLive() {
+  live?.abort();
+  live = null;
+  map.showSatellite(null);
+  $('#live').setAttribute('aria-pressed', 'false');
+  $('#sat').hidden = true;
+}
+
+/** Plays the last two hours of satellite pictures over your part of the world. */
+async function startLive() {
+  if (!surface || !night) return;
+  const job = (live = new AbortController()), { signal } = job, zone = night.zone;
+  setTool('move');
+  $('#hint').hidden = true;
+  $('#live').setAttribute('aria-pressed', 'true');
+  $('#sat').hidden = false;
+  $('#sat').textContent = 'Getting the satellite pictures.';
+  try {
+    const { box, frames, credit, link } = await satelliteFrames(surface.site, AbortSignal.any([signal, AbortSignal.timeout(20e3)]));
+    const showFrame = (f: Frame) => {
+      map.showSatellite(box, f.url);
+      const ago = Math.round((Date.now() - f.t) / 60e3);
+      $('#sat b').textContent = `Real clouds at ${clock(f.t, zone)}, ${ago < 90 ? `${ago} minutes` : `${Math.round(ago / 60)} hours`} ago`;
+    };
+    // The newest picture matters most, so show it as soon as it is here and fetch the rest behind it.
+    let newest: Frame | null = null;
+    while (!newest && frames.length && !signal.aborted) newest = await loadFrame(frames.pop()!);
+    if (signal.aborted) return;
+    if (!newest) throw new Error('Satellite: no pictures');
+    $('#sat').innerHTML = `<b>Getting the satellite pictures.</b><span>White is high cloud. At night, blue is low cloud and the yellow dots are towns. <a href="${link}" target="_blank" rel="noopener">${credit}</a></span>`;
+    showFrame(newest);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const loop = [...(await Promise.all(frames.map(loadFrame))), newest].filter((f) => !!f);
+    if (signal.aborted) return;
+    let i = 0;
+    const step = () => {
+      if (signal.aborted) return;
+      const last = i === loop.length - 1;
+      showFrame(loop[i]);
+      i = last ? 0 : i + 1;
+      setTimeout(step, last ? 2500 : 450);
+    };
+    step();
+  } catch (err) {
+    if (signal.aborted) return;
+    console.warn(err);
+    $('#sat').textContent = 'The satellite pictures could not be loaded. Try again in a few minutes.';
+  }
+}
+
 function show(v: typeof view) {
+  if (v !== 'map' && live) stopLive();
   view = v;
   for (const id of ['map', 'skyline', 'garden'] as const) $(`#${id}`).hidden = id !== v;
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === v)));
@@ -293,6 +349,7 @@ function show(v: typeof view) {
 }
 
 function setTool(t: Tool) {
+  if (live && t !== 'move') stopLive();
   map.setTool(t);
   document.querySelectorAll<HTMLElement>('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
   const hint = { move: '', tree: 'Click the map where the tree stands.', building: 'Click the map where the building stands.', clear: 'Click something that is no longer there.' }[t];
@@ -402,6 +459,7 @@ const toggle = (sel: string, fn: (on: boolean) => void) => $(sel).addEventListen
   $(sel).setAttribute('aria-pressed', String(on));
   fn(on);
 });
+$('#live').addEventListener('click', () => { if (live) stopLive(); else void startLive(); });
 toggle('#heights', (on) => { heightsOn = on; if (surface) map.setSurface(surface, on); });
 // Keep the target you are looking at, even if it would now rank differently.
 toggle('#clouds', (on) => { cloudsOn = on; chosen = true; void replan(); });

@@ -2,7 +2,6 @@ import { fieldOfView, type Plan, type Rig } from '../sky/planner';
 import type { Night } from '../sky/night';
 import { compass } from '../geo/local';
 import { clock, duration, esc, steps, surveyImage } from './format';
-import type { Cover } from '../data/weather';
 import { CLOUD_ICON } from './clouds';
 import { nightPercent } from './graphics';
 import { gearTip } from '../support';
@@ -10,7 +9,8 @@ import { gearTip } from '../support';
 export const PAGE = 12;
 
 /** The night from sunset to sunrise, filled in while the target is in view and faded where cloud is forecast. */
-export function nightBar(plan: Plan, night: Night, cover: Cover | null): string {
+export function nightBar(plan: Plan, night: Night): string {
+  const { cover } = plan;
   const fill = (from: number, to: number) => {
     if (!cover) return '';
     const stops = Array.from({ length: 13 }, (_, i) => `rgb(242 182 50 / ${(1 - 0.8 * cover(from + ((to - from) * i) / 12)).toFixed(2)})`);
@@ -37,7 +37,7 @@ function detail(p: Plan, night: Night, rig: Rig): string {
     ['Size', t.maj >= 60 ? `${(t.maj / 60).toFixed(1)}° across` : `${t.maj} arcminutes across`],
     ['Moon', p.moonUp ? `Up, ${Math.round(p.moonSeparation)}° away` : 'Out of the way'],
   ];
-  if (p.cloud !== null) facts.push(['Cloud', `${Math.round(p.cloud * 100)}% on average${p.clearest ? `, clearest ${clock(p.clearest.from, night.zone)} to ${clock(p.clearest.to, night.zone)}` : ''}`]);
+  if (p.cloud !== null) facts.push(['Cloud on its path', `${Math.round(p.cloud * 100)}% on average${p.clearest ? `, clearest ${clock(p.clearest.from, night.zone)} to ${clock(p.clearest.to, night.zone)}` : ''}`]);
   if (p.meridian) facts.push(['Meridian flip', `About ${clock(p.meridian.t, night.zone)}`]);
   facts.push(['Coordinates', `RA ${(t.ra / 15).toFixed(3)}h, Dec ${t.dec.toFixed(3)}°`]);
   const session = steps(p, night.zone).map((s) => `<li class="${s.clear ? 'clear' : ''}"><time>${s.time}</time><div><b>${s.title}</b><span>${s.note}</span></div></li>`);
@@ -48,13 +48,13 @@ function detail(p: Plan, night: Night, rig: Rig): string {
     <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
 }
 
-export function renderList(el: HTMLElement, plans: Plan[], selected: string | null, expanded: boolean, night: Night, rig: Rig, limit: number, cover: Cover | null) {
+export function renderList(el: HTMLElement, plans: Plan[], selected: string | null, expanded: boolean, night: Night, rig: Rig, limit: number) {
   el.innerHTML = plans.slice(0, limit).map((p) => {
     const t = p.target, chosen = t.id === selected, open = chosen && expanded, { from, to } = p.best;
     return `<li class="${chosen ? 'chosen' : ''}"><button class="row" data-id="${esc(t.id)}" aria-expanded="${open}">
       <span class="who"><b>${esc(t.name ?? t.code)}</b> <span>${esc(t.name ? t.code : t.type)}</span></span>
       <span class="when">${clock(from.t, night.zone)} to ${clock(to.t, night.zone)}</span>
       <span class="where">${compass(from.az)} to ${compass(to.az)}, up to ${Math.round(p.peak.alt)}°</span><span class="ease">${p.difficulty}${p.cloud === null ? '' : ` <span class="cover" title="Average cloud while it is in view">${CLOUD_ICON}${Math.round(p.cloud * 100)}%</span>`}</span>
-      ${nightBar(p, night, cover)}</button>${open ? detail(p, night, rig) : ''}</li>`;
+      ${nightBar(p, night)}</button>${open ? detail(p, night, rig) : ''}</li>`;
   }).join('') + (plans.length > limit ? `<li><button class="more" data-more>Show ${Math.min(PAGE, plans.length - limit)} more</button></li>` : '');
 }

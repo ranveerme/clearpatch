@@ -2,9 +2,9 @@
 import { BINS, type Horizon } from '../scene/horizon';
 import { Kind } from '../scene/surface';
 import { skyTrack, type Night } from '../sky/night';
-import { summarise, type Cover } from '../data/weather';
+import { bestSide, summarise, type Cover } from '../data/weather';
 import { CLOUD_ICON } from './clouds';
-import { clock, duration } from './format';
+import { clock, duration, direction } from './format';
 
 /** Sky colour by how far the Sun is below the horizon. */
 const SKY: [number, number[]][] = [[2, [214, 150, 92]], [-4, [128, 106, 104]], [-9, [58, 82, 104]], [-14, [27, 44, 60]], [-18, [5, 9, 13]]];
@@ -42,7 +42,9 @@ export function cloudWords(n: Night, cover: Cover): string {
   const tail = clearest
     ? (clearest.from === from && clearest.to === to ? 'mostly clear all night' : `clearest ${clock(clearest.from, n.zone)} to ${clock(clearest.to, n.zone)}`)
     : average > 0.8 ? 'overcast most of the night' : 'no long clear spell';
-  return `${Math.round(average * 100)}% cloud on average, ${tail}`;
+  const side = bestSide(cover, from, to);
+  const where = side ? `. Clearest to the ${direction(side.clear)}, cloudiest to the ${direction(side.cloudy)}` : '';
+  return `${Math.round(average * 100)}% cloud on average, ${tail}${where}`;
 }
 
 /** `note` explains why there is no cloud to show. */

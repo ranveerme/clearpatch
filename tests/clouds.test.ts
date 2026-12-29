@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { coverAt, nightCover, parseForecast, summarise } from '../src/data/weather';
+import { bestSide, coverAt, layersAt, layersToward, nightCover, parseForecast, summarise, type Clouds, type Layers } from '../src/data/weather';
 import { cloudField, density } from '../src/ui/clouds';
 import { cloudWords } from '../src/ui/graphics';
 import { computeNight } from '../src/sky/night';
@@ -78,4 +78,41 @@ it('draws as much cloud as the forecast says', () => {
     const drawn = f.reduce((s, v) => s + density(v / 255, cover), 0) / f.length;
     expect(Math.abs(drawn - cover)).toBeLessThan(0.01);
   }
+});
+
+describe('cloud by direction', () => {
+  // South-west to north-east: the southern three places are overcast with one layer, and the rest are clear.
+  const split = (k: number): Layers[] => Array.from({ length: 9 }, (_, i) => [0, 1, 2].map((l) => (l === k && i < 3 ? 1 : 0)) as Layers);
+  it('reads each layer from where your line of sight meets it', () => {
+    // High cloud 25 km south is what you see looking 20 degrees up that way.
+    expect(layersToward(split(2), 180, 20)).toBeGreaterThan(0.95);
+    expect(layersToward(split(2), 0, 20)).toBe(0);
+    expect(layersToward(split(2), 180, 89)).toBeLessThan(0.05);
+    // Low cloud that far away is hidden down near the horizon.
+    expect(layersToward(split(0), 180, 20)).toBeLessThan(0.2);
+    const all: Layers[] = Array.from({ length: 9 }, () => [0.5, 0.5, 0]);
+    for (const az of [0, 77, 200]) expect(layersToward(all, az, 40)).toBeCloseTo(0.75);
+  });
+  it('gives the same answer as the raw forecast straight overhead', () => {
+    const f = Array.from({ length: 9 }, (_, i) => ({ properties: { timeseries: [0, 1, 2, 3].map((h) => ({ time: new Date(h * H).toISOString(),
+      data: { instant: { details: { cloud_area_fraction: 50, cloud_area_fraction_low: i === 4 ? 40 : 0, cloud_area_fraction_medium: 0, cloud_area_fraction_high: 0 } } } })) } }));
+    const around = layersAt(f, [0, H, 2 * H, 3 * H])!;
+    const n = nightCover({ ...parseForecast(f[4]), around }, 0, 2 * H)!;
+    expect(n(H, 0, 90)).toBeCloseTo(0.4);
+    expect(n(H)).toBe(0.5);
+    expect(layersAt([...f.slice(1), { properties: { timeseries: [] } }], [0])).toBeNull();
+  });
+  it('ranks targets by the cloud on their own side of the sky', () => {
+    const from = +night.start, to = +night.end, times = [from, to + H];
+    const c: Clouds = { t: times, cover: [0.5, 0.5], around: [split(2), split(2)] };
+    const cover = nightCover(c, from, to)!;
+    const plans = planNight(targets, night, open, { minAlt: 20, margin: 2, rig: { sensorW: 23.5, sensorH: 15.6, focal: 400 }, cloud: cover });
+    const cloudOf = (id: string) => plans.find((p) => p.target.id === id)!.cloud!;
+    // M81 stays in the north all night, and Orion stays in the south.
+    expect(cloudOf('NGC3031')).toBeLessThan(0.1);
+    expect(cloudOf('NGC1976')).toBeGreaterThan(cloudOf('NGC3031') + 0.2);
+    expect(bestSide(cover, from, to)!.clear % 360).toBeLessThanOrEqual(90);
+    expect(bestSide(cover, from, to)!.cloudy).toBe(180);
+    expect(bestSide(() => 0.4, from, to)).toBeNull();
+  });
 });

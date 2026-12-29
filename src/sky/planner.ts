@@ -40,6 +40,8 @@ export interface Plan {
   meridian: Point | null;
   moonSeparation: number;
   moonUp: boolean;
+  /** Cloud along this target's own track, not the sky as a whole. */
+  cover: Cover | null;
   /** Average cloud during the best window, 0 to 1. Null when cloud is left out. */
   cloud: number | null;
   /** The longest mostly clear stretch of the best window, if the forecast has one. */
@@ -118,12 +120,13 @@ export function planTarget(target: Target, night: Night, eph: Ephemeris, horizon
   if (!windows.length) return null;
   const cloudIn = (w: Window) => {
     const pts = path.filter((p) => p.t >= w.from.t && p.t <= w.to.t);
-    return o.cloud ? pts.reduce((s, p) => s + o.cloud!(p.t), 0) / pts.length : 0;
+    return o.cloud ? pts.reduce((s, p) => s + o.cloud!(p.t, p.az, p.alt), 0) / pts.length : 0;
   };
   // Time you can use. The small remainder keeps targets in a sensible order on an overcast night.
   const usable = (w: Window) => ((w.to.t - w.from.t) / 60e3) * (1 - 0.95 * cloudIn(w));
   const best = windows.reduce((a, b) => (usable(b) > usable(a) ? b : a));
   const cloudy = cloudIn(best);
+  const cover: Cover | null = o.cloud ? (t) => { const p = path[Math.min(path.length - 1, Math.max(0, Math.round((t - path[0].t) / STEP)))]; return o.cloud!(t, p.az, p.alt); } : null;
   const minutes = Math.round((best.to.t - best.from.t) / 60e3);
   const i0 = path.indexOf(best.from), i1 = path.indexOf(best.to);
   const span = path.slice(i0, i1 + 1);
@@ -148,7 +151,7 @@ export function planTarget(target: Target, night: Night, eph: Ephemeris, horizon
   const glow = night.moon.illuminated * moonShare * (target.kind === 'cluster' ? 0.35 : 0.8) * (1 - 0.5 * clamp((moonSeparation - 20) / 100));
   const score = 100 * time * height ** 0.6 * ease ** 0.8 * framing(target, o.rig) ** 0.7 * (1 - glow) * (target.famous ? 1 : 0.88);
 
-  return { target, path, windows, best, minutes, peak, meridian, moonSeparation, moonUp: moonShare > 0, cloud: o.cloud ? cloudy : null, clearest: o.cloud ? summarise(o.cloud, best.from.t, best.to.t).clearest : null, difficulty, score };
+  return { target, path, windows, best, minutes, peak, meridian, moonSeparation, moonUp: moonShare > 0, cover, cloud: o.cloud ? cloudy : null, clearest: cover ? summarise(cover, best.from.t, best.to.t).clearest : null, difficulty, score };
 }
 
 export function planNight(targets: Target[], night: Night, horizon: Horizon, o: PlanOptions): Plan[] {

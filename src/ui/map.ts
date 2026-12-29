@@ -3,7 +3,7 @@ import type { LatLon } from '../geo/local';
 import { PHOTO_TILES } from '../data/imagery';
 import { Kind, RADIUS, SIZE, type Edit, type Surface } from '../scene/surface';
 import type { Plan, Point } from '../sky/planner';
-import { cloudImage } from './clouds';
+import type { Box } from '../data/satellite';
 
 export type Tool = 'move' | Edit['type'];
 
@@ -16,13 +16,11 @@ export interface MapEvents {
   onSelect(id: string): void;
 }
 
-/** Repeats one cloud picture across the map, so it moves with the ground as you drag. */
-const CloudLayer = L.GridLayer.extend({ createTile: () => L.DomUtil.create('div', 'cloudtile') }) as unknown as new (o: L.GridLayerOptions) => L.GridLayer;
-
 export class MapView {
   private map: L.Map;
   private pin: L.Marker | null = null;
   private overlay: L.ImageOverlay | null = null;
+  private photo: L.ImageOverlay | null = null;
   private edits = L.layerGroup();
   private sight = L.layerGroup();
   private tool: Tool = 'move';
@@ -35,26 +33,32 @@ export class MapView {
       attribution: '<a href="https://www.esri.com" target="_blank" rel="noopener">Powered by Esri</a> · Imagery © Esri, Maxar, Earthstar Geographics · Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Contains Environment Agency data © Crown copyright',
     }).addTo(this.map);
     this.map.attributionControl.setPrefix(false);
-    // Photo, then heights, then cloud, then your target and tripod on top.
+    // Photo, then heights, then the satellite's clouds, then your target and tripod on top.
     this.map.createPane('heights').style.zIndex = '350';
-    const sky = this.map.createPane('clouds');
-    sky.style.zIndex = '380';
-    sky.style.pointerEvents = 'none';
-    new CloudLayer({ pane: 'clouds', tileSize: 512, maxZoom: 21 }).addTo(this.map);
-    this.setClouds(null);
+    this.map.createPane('satellite').style.zIndex = '380';
     this.sight.addTo(this.map);
     this.edits.addTo(this.map);
     this.map.on('click', (e) => {
+      if (this.photo) return; // far too zoomed out to place anything
       const p = { lat: e.latlng.lat, lon: e.latlng.lng };
       if (this.tool === 'move') ev.onPlace(p); else ev.onAdd(this.tool, p);
     });
   }
 
-  /** How much of the sky is covered right now, or null for none. */
-  setClouds(cover: number | null) {
-    const pane = this.map.getPane('clouds')!;
-    pane.hidden = !cover;
-    if (cover) pane.style.setProperty('--clouds', cloudImage(cover));
+  /** Zooms out to the satellite's view, or back to the garden when `box` is null. */
+  showSatellite(box: Box | null, url = '') {
+    if (!box) {
+      if (!this.photo) return;
+      this.photo.remove();
+      this.photo = null;
+      this.map.getContainer().classList.remove('satellite');
+      if (this.pin) this.map.setView(this.pin.getLatLng(), 19, { animate: false });
+      return;
+    }
+    if (this.photo) { this.photo.setUrl(url); return; }
+    this.photo = L.imageOverlay(url, box, { crossOrigin: 'anonymous', pane: 'satellite', interactive: false, className: 'photo' }).addTo(this.map);
+    this.map.getContainer().classList.add('satellite');
+    this.map.setView(this.pin?.getLatLng() ?? L.latLngBounds(box).getCenter(), 8, { animate: false });
   }
 
   resize() { this.map.invalidateSize(); }
