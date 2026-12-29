@@ -4,7 +4,7 @@
 import { fieldOfView, framing, type Rig, type Target } from './sky/planner';
 
 /** Your donation page, such as https://ko-fi.com/yourname. The button stays hidden while this is empty. */
-export const DONATE_URL = '';
+export const DONATE_URL: string = 'https://ko-fi.com/clearpatch';
 
 /**
  * How your affiliate scheme wants its links written. `{url}` is swapped for the shop page.
