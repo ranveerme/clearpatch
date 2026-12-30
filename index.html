@@ -46,6 +46,11 @@
           <div id="night"></div>
         </section>
 
+        <section aria-labelledby="h-weather">
+          <header><h2 id="h-weather">Weather</h2></header>
+          <div id="weather"></div>
+        </section>
+
         <section aria-labelledby="h-camera">
           <details class="settings"><summary><h2 id="h-camera">Your camera</h2><span id="rigText"></span></summary>
             <label>Sensor<select id="sensor">
@@ -74,8 +79,8 @@
         <details><summary>Privacy and credits</summary>
           <p>There are no accounts or cookies. Your spot, camera and changes stay in this browser.</p>
           <p>Cloudflare counts visits to this site: your country, kind of browser, and the site that linked you here. It is never sent your address or your spot. If your browser asks sites not to track you, your visit isn't counted.</p>
-          <p>To build your view, your browser asks other services directly, so they see your internet address. Esri gets the address you type and the map area you look at. The Environment Agency or the tree-height map, OpenStreetMap servers and the hill map get your spot. MET Norway gets it rounded to about a kilometre. If you press Live clouds, EUMETSAT or NASA gets your spot rounded to about 10 kilometres. CDS Strasbourg gets the target you open. Outside England, the tree-height request passes through this website, which keeps no record of it.</p>
-          <p>Contains Environment Agency information © Environment Agency, Open Government Licence v3.0. Tree heights: Meta and World Resources Institute, CC BY 4.0. Buildings: © OpenStreetMap contributors. Weather: MET Norway, CC BY 4.0. Satellite pictures: contains modified EUMETSAT Meteosat data 2026, CC BY 4.0, and NOAA GOES served by NASA GIBS. Targets: OpenNGC, CC BY-SA 4.0. Sky pictures: unWISE / NASA/JPL-Caltech / D. Lang (Perimeter Institute), CC BY 4.0, served by CDS Strasbourg.</p>
+          <p>To build your view, your browser asks other services directly, so they see your internet address. Esri gets the address you type and the map area you look at. The Environment Agency or the tree-height map, OpenStreetMap servers and the hill map get your spot. MET Norway gets it rounded to about a kilometre. If you open the cloud map, EUMETSAT or NASA gets your spot rounded to about 10 kilometres. The cloud forecast comes from a store run by Google, which sees your internet address but not your spot. CDS Strasbourg gets the target you open. Outside England, the tree-height request passes through this website, which keeps no record of it.</p>
+          <p>Contains Environment Agency information © Environment Agency, Open Government Licence v3.0. Tree heights: Meta and World Resources Institute, CC BY 4.0. Buildings: © OpenStreetMap contributors. Weather: MET Norway, CC BY 4.0. Satellite pictures: contains modified EUMETSAT Meteosat data 2026, CC BY 4.0, and NOAA GOES served by NASA GIBS. Cloud forecast map: based on data and products of ECMWF, CC BY 4.0. Borders: Natural Earth. Targets: OpenNGC, CC BY-SA 4.0. Sky pictures: unWISE / NASA/JPL-Caltech / D. Lang (Perimeter Institute), CC BY 4.0, served by CDS Strasbourg.</p>
           <p>The support button opens Ko-fi, which has its own privacy rules. Donating is optional and unlocks nothing.</p>
           <p>Heights and forecasts can be wrong. Check your garden with your own eyes.</p>
         </details>
@@ -93,11 +98,14 @@
       <div class="tools maptools">
         <div class="group" role="group" aria-label="Map tools"><button data-tool="move">Move tripod</button><button data-tool="tree">Add tree</button><button data-tool="building">Add building</button><button data-tool="clear">Clear an area</button></div>
         <button id="heights" class="key" aria-pressed="true" title="Show or hide what was measured"><i class="t"></i>Trees<i class="b"></i>Buildings</button>
-        <button id="live" aria-pressed="false" title="Real clouds from the satellite, over the last two hours" hidden>Live clouds</button>
+        <button id="live" aria-pressed="false" title="Clouds across the country, now and over the next five days">Cloud map</button>
       </div>
       <div class="tools gardentools" hidden><div class="group" role="group" aria-label="Zoom"><button id="wide">Whole sky</button><button id="close">Camera frame</button></div><button id="daylight" aria-pressed="false">Light up the garden</button></div>
       <p id="hint" hidden></p>
-      <p id="sat" role="status" hidden></p>
+      <div id="sat" hidden>
+        <div id="cloudMode" class="group" role="group" aria-label="Which clouds to show"><button data-clouds="live">Now</button><button data-clouds="forecast">Forecast</button></div>
+        <b id="satTitle"></b><span id="satNote"></span>
+      </div>
       <form id="editor" hidden>
         <b id="editName"></b>
         <label id="editHeightRow">Height <output id="editHeightOut"></output><input id="editHeight" type="range" min="1" max="35" step="0.5"></label>
@@ -107,8 +115,13 @@
 
       <div class="dock">
         <button id="play" aria-label="Play the night">Play</button>
-        <div class="scrub"><div id="nightTrack" aria-hidden="true"></div><input id="time" type="range" aria-label="Time of night"></div>
+        <div class="scrub"><div id="nightTrack" class="track" aria-hidden="true"></div><input id="time" type="range" aria-label="Time of night"></div>
         <output id="clock"></output>
+      </div>
+      <div id="cloudDock" class="dock" hidden>
+        <button id="cloudPlay">Play</button>
+        <div class="scrub"><div id="cloudTrack" class="track" aria-hidden="true"></div><input id="cloudTime" type="range" min="0" step="1" aria-label="Time of the cloud map"></div>
+        <output id="cloudClock"></output>
       </div>
     </main>
   </div>

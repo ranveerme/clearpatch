@@ -5,7 +5,6 @@ import type { LatLon } from './geo/local';
 import { LocalFrame } from './geo/local';
 import { locate } from './data/geocode';
 import { loadClouds, nightCover, type Clouds, type Cover } from './data/weather';
-import { loadFrame, satelliteFrames, sourceFor, type Frame } from './data/satellite';
 import { loadSurroundings, SLACK, type Loaded } from './data/load';
 import { buildSurface, cell, type Edit, type Surface } from './scene/surface';
 import { computeHorizon, openSky, toHorizonFile, type Horizon } from './scene/horizon';
@@ -15,6 +14,8 @@ import { countVisit } from './stats';
 import { addressBox } from './ui/address';
 import { clock, esc } from './ui/format';
 import { CLOUD_ICON } from './ui/clouds';
+import { CloudMap } from './ui/cloudmap';
+import { unitsFor, weatherPanel } from './ui/weather';
 import { nightGradient, nightPercent, nightPicture, skyDome } from './ui/graphics';
 import { PAGE, renderList } from './ui/list';
 import { MapView, type Tool } from './ui/map';
@@ -83,6 +84,7 @@ const map = new MapView($('#map'), {
 });
 const skyline = new SkylineView($('#skyline'));
 
+const units = unitsFor(navigator.language);
 const rig = () => { const [w, h] = saved.sensor.split('x').map(Number); return { sensorW: w, sensorH: h, focal: saved.focal }; };
 const shown = () => {
   const p = plans.filter((x) => saved.kind === 'all' || x.target.kind === saved.kind || (saved.kind === 'nebula' && x.target.kind === 'planetary'));
@@ -99,8 +101,22 @@ function refreshClouds(p: LatLon): Promise<void> {
   const f: NonNullable<typeof forecast> = { site: p, at: Date.now(), state: 'loading', clouds: near ? forecast!.clouds : null, job: Promise.resolve() };
   forecast = f;
   f.job = loadClouds(p, AbortSignal.timeout(15e3)).then((c) => { f.clouds = c; f.state = 'ready'; }, (err) => { console.warn(err); f.state = 'failed'; })
-    .then(() => { if (forecast === f && horizon) void replan(); });
+    .then(() => {
+      if (forecast !== f) return;
+      drawWeather();
+      if (horizon) void replan();
+    });
   return f.job;
+}
+
+function drawWeather() {
+  if (!forecast) return;
+  const hours = forecast.clouds?.hours;
+  // Keep the days open if you had them open.
+  const open = $('#weather details')?.hasAttribute('open');
+  $('#weather').innerHTML = hours ? weatherPanel(hours, zoneOf(forecast.site), units)
+    : `<p class="soft">${forecast.state === 'failed' ? 'The weather forecast could not be loaded. Try again in a few minutes.' : 'Getting the weather forecast.'}</p>`;
+  if (open) $('#weather details')?.setAttribute('open', '');
 }
 
 // ---------- the pipeline: place, surroundings, skyline, night, plan ----------
@@ -109,7 +125,7 @@ async function setSite(p: LatLon, name: string, recentre: boolean) {
   saved.site = p;
   saved.name = name;
   save();
-  if (live) stopLive();
+  cloudMap.close();
   $('#app').dataset.stage = 'ready';
   $('.find').classList.remove('again');
   $('#placeName').textContent = name;
@@ -117,6 +133,7 @@ async function setSite(p: LatLon, name: string, recentre: boolean) {
   map.resize();
   map.setSite(p, recentre);
   const weather = refreshClouds(p);
+  drawWeather();
 
   const move = loaded && new LocalFrame(loaded.site).toLocal(p);
   if (move && Math.hypot(move.x, move.y) < SLACK) return resurface();
@@ -191,7 +208,6 @@ async function replan() {
   const known = nightCover(forecast?.clouds ?? null, +night.start, +night.end);
   cover = cloudsOn ? known : null;
   $('#clouds').hidden = !known;
-  $('#live').hidden = !sourceFor(surface.site);
   plans = !placed ? [] : planNight(all, night, horizon, { minAlt: saved.minAlt, margin: saved.margin, rig: rig(), cloud: cover });
 
   const slider = $<HTMLInputElement>('#time');
@@ -219,7 +235,7 @@ function cloudNote(known: boolean): string {
   if (known) {
     const far = +night!.start - Date.now() > 2 * 864e5 ? 'This far ahead, treat it as a rough guide. ' : '';
     const past = +night!.start < forecast!.clouds!.t[0] ? 'Hours that have already passed use the current cloud. ' : '';
-    return `${far}${past}Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>. How much cloud is in each direction is the forecast, but the exact shapes in the sky views are made up.${sourceFor(surface!.site) ? ' For real clouds, press Live clouds on the map.' : ''}`;
+    return `${far}${past}Based on data from <a href="https://www.met.no/en" target="_blank" rel="noopener">MET Norway</a>. How much cloud is in each direction is the forecast, but the exact shapes in the sky views are made up. To see clouds across the country, press Cloud map on the map.`;
   }
   if (!forecast || forecast.state === 'loading') return 'Getting the cloud forecast.';
   return forecast.state === 'failed' ? 'The cloud forecast could not be loaded, so targets are ranked as if the sky were clear.'
@@ -285,61 +301,12 @@ function select(id: string) {
   tick();
 }
 
-// ---------- live clouds ----------
+// ---------- cloud map ----------
 
-let live: AbortController | null = null;
-function stopLive() {
-  live?.abort();
-  live = null;
-  map.showSatellite(null);
-  $('#live').setAttribute('aria-pressed', 'false');
-  $('#sat').hidden = true;
-}
-
-/** Plays the last two hours of satellite pictures over your part of the world. */
-async function startLive() {
-  if (!surface || !night) return;
-  const job = (live = new AbortController()), { signal } = job, zone = night.zone;
-  setTool('move');
-  $('#hint').hidden = true;
-  $('#live').setAttribute('aria-pressed', 'true');
-  $('#sat').hidden = false;
-  $('#sat').textContent = 'Getting the satellite pictures.';
-  try {
-    const { box, frames, credit, link } = await satelliteFrames(surface.site, AbortSignal.any([signal, AbortSignal.timeout(20e3)]));
-    const showFrame = (f: Frame) => {
-      map.showSatellite(box, f.url);
-      const ago = Math.round((Date.now() - f.t) / 60e3);
-      $('#sat b').textContent = `Real clouds at ${clock(f.t, zone)}, ${ago < 90 ? `${ago} minutes` : `${Math.round(ago / 60)} hours`} ago`;
-    };
-    // The newest picture matters most, so show it as soon as it is here and fetch the rest behind it.
-    let newest: Frame | null = null;
-    while (!newest && frames.length && !signal.aborted) newest = await loadFrame(frames.pop()!);
-    if (signal.aborted) return;
-    if (!newest) throw new Error('Satellite: no pictures');
-    $('#sat').innerHTML = `<b>Getting the satellite pictures.</b><span>White is high cloud. At night, blue is low cloud and the yellow dots are towns. <a href="${link}" target="_blank" rel="noopener">${credit}</a></span>`;
-    showFrame(newest);
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const loop = [...(await Promise.all(frames.map(loadFrame))), newest].filter((f) => !!f);
-    if (signal.aborted) return;
-    let i = 0;
-    const step = () => {
-      if (signal.aborted) return;
-      const last = i === loop.length - 1;
-      showFrame(loop[i]);
-      i = last ? 0 : i + 1;
-      setTimeout(step, last ? 2500 : 450);
-    };
-    step();
-  } catch (err) {
-    if (signal.aborted) return;
-    console.warn(err);
-    $('#sat').textContent = 'The satellite pictures could not be loaded. Try again in a few minutes.';
-  }
-}
+const cloudMap = new CloudMap(map);
 
 function show(v: typeof view) {
-  if (v !== 'map' && live) stopLive();
+  if (v !== 'map') cloudMap.close();
   view = v;
   for (const id of ['map', 'skyline', 'garden'] as const) $(`#${id}`).hidden = id !== v;
   document.querySelectorAll<HTMLElement>('[data-view]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === v)));
@@ -350,7 +317,7 @@ function show(v: typeof view) {
 }
 
 function setTool(t: Tool) {
-  if (live && t !== 'move') stopLive();
+  if (t !== 'move') cloudMap.close();
   map.setTool(t);
   document.querySelectorAll<HTMLElement>('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
   const hint = { move: '', tree: 'Click the map where the tree stands.', building: 'Click the map where the building stands.', clear: 'Click something that is no longer there.' }[t];
@@ -460,7 +427,13 @@ const toggle = (sel: string, fn: (on: boolean) => void) => $(sel).addEventListen
   $(sel).setAttribute('aria-pressed', String(on));
   fn(on);
 });
-$('#live').addEventListener('click', () => { if (live) stopLive(); else void startLive(); });
+$('#live').addEventListener('click', () => {
+  if (cloudMap.isOpen) return cloudMap.close();
+  if (!surface || !night) return;
+  stop();
+  setTool('move');
+  cloudMap.open(surface.site, night.zone);
+});
 toggle('#heights', (on) => { heightsOn = on; if (surface) map.setSurface(surface, on); });
 // Keep the target you are looking at, even if it would now rank differently.
 toggle('#clouds', (on) => { cloudsOn = on; chosen = true; void replan(); });

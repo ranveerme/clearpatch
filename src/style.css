@@ -26,7 +26,7 @@ h1 { font-size: 1.25rem; font-weight: 750; margin: 0; letter-spacing: -.01em; }
 h2 { font-size: 1.0625rem; font-weight: 700; margin: 0; }
 .soft { color: var(--soft); font-size: .9375rem; }
 
-.sections { display: grid; gap: 10px; }
+.sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .sections > section, .find.again { background: var(--bed); border-radius: 10px; padding: 12px 16px 16px; }
 .sections > section > header { display: flex; justify-content: space-between; align-items: center; min-height: 40px; margin-bottom: 6px; }
 
@@ -73,6 +73,15 @@ h2 { font-size: 1.0625rem; font-weight: 700; margin: 0; }
 .moonline { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: .9375rem; }
 .cloudnote { margin-top: 8px; font-size: .875rem; color: var(--soft); } .cloudnote a { color: inherit; }
 svg.moon { width: 20px; flex: none; } .moon circle { fill: #3a474d; } .moon path { fill: #efeadb; }
+
+svg.wx { width: 32px; flex: none; } .wx .s { fill: var(--lamp); } .wx .m { fill: #efeadb; } .wx .c { fill: #b9c4c9; stroke: var(--bed); stroke-width: 1.2; } .wx .w { fill: #fff; } .wx .b { fill: var(--lamp); } .wx :is(.r, .f) { fill: none; stroke: #7db4ee; stroke-width: 2; stroke-linecap: round; } .wx .f { stroke: #b9c4c9; }
+.wxnow { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; } .wxnow svg { width: 52px; } .wxnow > b { font-size: 2.25rem; line-height: 1; font-weight: 650; font-variant-numeric: tabular-nums; }
+.wxnow p { font-weight: 650; } .wxnow span { display: block; font-weight: 400; color: var(--soft); font-size: .9375rem; }
+.wxhours { display: flex; gap: 2px; list-style: none; margin: 12px -16px 0; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.wxhours li { position: relative; flex: 0 0 52px; display: grid; justify-items: center; gap: 2px; font-variant-numeric: tabular-nums; } .wxhours time { color: var(--soft); font-size: .875rem; } .wxhours span { color: #7db4ee; font-size: .8125rem; min-height: 1.2em; }
+.wxhours i, .wxdays i { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.wxdays summary { cursor: pointer; min-height: 32px; margin-top: 4px; } .wxdays table { width: 100%; border-collapse: collapse; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.wxdays td { position: relative; } .wxdays :is(th, td) { text-align: left; font-weight: 400; padding: 4px 0; } .wxdays thead th { color: var(--soft); font-size: .8125rem; } .wxdays tbody tr { border-top: 1px solid var(--line); } .wxdays svg.wx { width: 26px; display: block; } .wxdays :is(th, td):last-child { text-align: right; } .wxdays thead svg { width: 14px; margin-right: 4px; vertical-align: -1px; }
 
 .settings summary { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: -2px 0 -6px; cursor: pointer; list-style: none; }
 .settings summary::-webkit-details-marker { display: none; }
@@ -146,9 +155,11 @@ svg.cloud { width: 20px; flex: none; fill: #b9c4c9; } [aria-pressed=false] svg.c
 .key { display: flex; align-items: center; gap: 6px; } .key i { width: 11px; height: 11px; border-radius: 3px; } .key .t { background: #4f9d45; } .key .b { background: #6f8dea; margin-left: 8px; }
 .key[aria-pressed=false] { color: var(--soft); text-decoration: line-through; } .key[aria-pressed=false] i { opacity: .3; }
 #sat { position: absolute; z-index: 900; left: 14px; top: 74px; max-width: min(400px, calc(100% - 84px)); background: var(--ink); padding: 10px 14px; border-radius: 9px; font-size: .9375rem; }
+#cloudMode { width: max-content; margin: -2px 0 8px -4px; background: var(--raise); } #cloudMode button { min-height: 34px; padding-block: 4px; }
 #sat b { display: block; font-variant-numeric: tabular-nums; } #sat span { color: var(--soft); font-size: .875rem; } #sat a { color: inherit; }
 .maptools:has(#live[aria-pressed=true]) > :not(#live) { display: none; }
 .satellite :is(.leaflet-heights-pane, .leaflet-overlay-pane) { display: none; }
+.satellite .leaflet-tile-pane { filter: brightness(.55) saturate(.7); }
 #hint { position: absolute; z-index: 900; left: 14px; bottom: 156px; background: var(--lamp); color: var(--lamp-ink); font-weight: 650; padding: 10px 14px; border-radius: 9px; max-width: min(420px, 90%); }
 #editor { position: absolute; z-index: 950; left: 14px; bottom: 156px; width: 260px; background: var(--ink); padding: 14px; border-radius: 9px; display: grid; gap: 8px; }
 #editor div { display: flex; justify-content: space-between; }
@@ -156,10 +167,13 @@ svg.cloud { width: 20px; flex: none; fill: #b9c4c9; } [aria-pressed=false] svg.c
 #play { min-width: 68px; }
 #clock { font-size: 1.375rem; font-weight: 650; min-width: 66px; text-align: right; }
 .scrub { flex: 1; position: relative; padding-top: 14px; }
-#nightTrack { position: absolute; inset: 0 8px auto; height: 14px; }
+#cloudDock { z-index: 1001; }
+#cloudPlay { min-width: 72px; } #cloudClock { font-size: 1.375rem; font-weight: 650; min-width: 116px; text-align: right; font-variant-numeric: tabular-nums; }
+:disabled { opacity: .45; cursor: default; }
+.track { position: absolute; inset: 0 8px auto; height: 14px; }
 #nightTrack span { position: absolute; height: 5px; top: 4px; border-radius: 3px; background: var(--raise); }
 #nightTrack span.win { background: var(--lamp); }
-#nightTrack em { position: absolute; top: 46px; transform: translateX(-50%); font-style: normal; font-size: .8125rem; color: var(--soft); }
+.track em { position: absolute; top: 46px; transform: translateX(-50%); font-style: normal; font-size: .8125rem; color: var(--soft); }
 
 #map.leaflet-container { background: var(--ink); font: inherit; }
 .leaflet-container .leaflet-control-attribution { background: rgb(16 23 26 / .8); color: var(--soft); font-size: 11px; margin-bottom: 84px; }
@@ -210,6 +224,8 @@ svg.cloud { width: 20px; flex: none; fill: #b9c4c9; } [aria-pressed=false] svg.c
   .tools > button { min-height: 40px; }
   #hint { left: 10px; bottom: auto; top: 72px; }
   #editor { left: 10px; bottom: 134px; z-index: 1001; }
+  #sat { left: 10px; top: 68px; padding: 8px 12px; } #sat .why { display: none; } #cloudMode { margin-bottom: 4px; }
+  #cloudTrack em:nth-child(even) { display: none; } #cloudClock { font-size: 1.125rem; min-width: 92px; }
   #map.leaflet-container .leaflet-control-attribution { font-size: 10px; }
   .legend { top: 66px; left: 16px; max-width: none; justify-content: flex-start; }
 }

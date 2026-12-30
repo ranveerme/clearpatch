@@ -51,17 +51,23 @@ export function sourceFor(p: LatLon): Source | null {
   return null;
 }
 
-/** The last two hours around a place, oldest first. The area is about 300 km each way, measured on the map. */
-export async function satelliteFrames(p: LatLon, signal?: AbortSignal): Promise<{ box: Box; frames: Frame[]; credit: string; link: string }> {
+/** A square on the web map around a place, reaching `reach` metres each way on the ground. It never runs off the edge of the world. */
+export function boxAround(p: LatLon, reach: number): { box: Box; bbox: string } {
+  const EDGE = Math.PI * R, half = Math.min(EDGE, reach / Math.cos(p.lat * RAD));
+  const keep = (v: number) => Math.min(EDGE - half, Math.max(half - EDGE, v));
+  const x = keep(R * p.lon * RAD), y = keep(R * Math.asinh(Math.tan(p.lat * RAD)));
+  const lat = (v: number) => Math.atan(Math.sinh(v / R)) / RAD, lon = (v: number) => v / R / RAD;
+  return { box: [[lat(y - half), lon(x - half)], [lat(y + half), lon(x + half)]], bbox: [x - half, y - half, x + half, y + half].map((v) => Math.round(v)).join(',') };
+}
+
+/** The last two hours around a place, oldest first. The area is about 1,200 km each way, enough for most countries. */
+export async function satelliteFrames(p: LatLon, px: number, signal?: AbortSignal): Promise<{ box: Box; frames: Frame[]; credit: string; link: string }> {
   const s = sourceFor(p);
   if (!s) throw new Error('Satellite: not covered');
   // Rounded to about 10 km, so the request does not give away your exact spot.
-  const at = { lat: Math.round(p.lat * 10) / 10, lon: Math.round(p.lon * 10) / 10 };
-  const half = 300e3 / Math.cos(at.lat * RAD), x = R * at.lon * RAD, y = R * Math.asinh(Math.tan(at.lat * RAD));
-  const lat = (v: number) => Math.atan(Math.sinh(v / R)) / RAD, lon = (v: number) => v / R / RAD;
-  const bbox = [x - half, y - half, x + half, y + half].map((v) => Math.round(v)).join(',');
-  const frames = pickTimes(await s.times(signal)).map((t) => ({ t, url: s.image(bbox, 900, iso(t)) }));
-  return { box: [[lat(y - half), lon(x - half)], [lat(y + half), lon(x + half)]], frames, credit: s.credit, link: s.link };
+  const { box, bbox } = boxAround({ lat: Math.round(p.lat * 10) / 10, lon: Math.round(p.lon * 10) / 10 }, 1200e3);
+  const frames = pickTimes(await s.times(signal)).map((t) => ({ t, url: s.image(bbox, px, iso(t)) }));
+  return { box, frames, credit: s.credit, link: s.link };
 }
 
 /** Fetches one picture ahead of showing it. Null if it fails, or is blank: a listed picture is sometimes all black. */

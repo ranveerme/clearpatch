@@ -51,9 +51,13 @@ Distant hills come from open elevation tiles. The satellite photo is only a pict
 
 ## Privacy
 
-There are no accounts or cookies. Your spot and your changes are kept in your browser. The address you type is not saved, only the spot you click. The weather service gets your position rounded to about a kilometre, and the satellite service to about 10 kilometres. To fetch the data, your browser sends the location, and the address as you type it, to the services listed below. Outside England, the tree heights come through the website itself, which passes the request on and keeps no logs.
+There are no accounts or cookies. Your spot and your changes are kept in your browser. The address you type is not saved, only the spot you click. The weather service gets your position rounded to about a kilometre, and the satellite service to about 10 kilometres. The cloud forecast map downloads the same files for everyone, so it sends nothing about where you are. To fetch the data, your browser sends the location, and the address as you type it, to the services listed below. Outside England, the tree heights come through the website itself, which passes the request on and keeps no logs.
 
 Visits to clearpatch.live are counted with Cloudflare Web Analytics: country, kind of browser, and the site that linked there. It sets no cookies, is never sent an address or a spot, and is skipped if your browser asks not to be tracked. Your own copy counts nothing unless you set `VITE_STATS_TOKEN`.
+
+## Weather
+
+The *Weather* section shows the forecast for your spot: now, the next 24 hours, and the days ahead with the average cloud for each night. It warns you when dew or frost is likely on your lens. Temperatures and wind speeds follow your browser's language: °C and mph for British English, °F and mph for American, and °C and km/h for the rest.
 
 ## Clouds
 
@@ -63,9 +67,12 @@ Cloud is worked out by direction. The app reads low, middle and high cloud at ni
 
 The amounts are the forecast, but nobody can predict where each cloud will be hours ahead, so the exact shapes in the skyline and garden view are made up.
 
-For real clouds, press *Live clouds* on the map. It plays the last two hours from the weather satellite, usually up to 30 to 90 minutes ago, so you can see what is heading your way. It covers Europe, Africa and the Americas. The finest detail is 1 to 3 km.
+Press *Cloud map* on the map to see your whole country. You can drag and zoom it, and move through time with the slider or *Play*.
 
-![Live clouds: real cloud over southern England at night, from the satellite](docs/clouds.jpg)
+- **Now** shows real clouds: the last two hours from the weather satellite, usually up to 30 to 90 minutes ago, so you can see what is heading your way. It covers Europe, Africa and the Americas. The finest detail is 1 to 3 km.
+- **Forecast** shows the next five days, every three hours, anywhere in the world. It comes from ECMWF's global model at about 28 km, the same model behind most of the figures for your own spot. Each step is a download of about half a megabyte.
+
+![Cloud map: real cloud over southern England at night, from the satellite](docs/clouds.jpg)
 
 ## How it works
 
@@ -123,6 +130,8 @@ Code is under the [MIT licence](LICENSE). Data keeps its own terms:
 - Hills: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) on AWS
 - Cloud forecast: based on data from [MET Norway](https://api.met.no/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - Satellite pictures: contains modified [EUMETSAT](https://view.eumetsat.int/) Meteosat data, CC BY 4.0, and NOAA GOES served by [NASA GIBS](https://earthdata.nasa.gov/gibs)
+- Cloud forecast map: based on data and products of [ECMWF](https://www.ecmwf.int/en/forecasts/datasets/open-data), CC BY 4.0
+- Coastlines and borders: [Natural Earth](https://www.naturalearthdata.com/), public domain
 - Targets: [OpenNGC](https://github.com/mattiaverga/OpenNGC), CC BY-SA 4.0. `public/data/targets.json` is adapted from it and carries the same licence.
 - Stars and constellations: [d3-celestial](https://github.com/ofrohn/d3-celestial), BSD
 - Sky pictures: [unWISE / NASA/JPL-Caltech / D. Lang (Perimeter Institute)](https://unwise.me/), CC BY 4.0, served by [CDS Strasbourg](https://alasky.cds.unistra.fr/hips-image-services/hips2fits)

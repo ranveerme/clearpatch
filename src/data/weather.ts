@@ -5,11 +5,17 @@ import type { LatLon } from '../geo/local';
  * Times in milliseconds, and how much of the sky is covered: 0 is clear, 1 is overcast.
  * `around` holds the low, middle and high cloud at nine places: a 3 x 3 grid centred on you, from the south-west.
  */
-export interface Clouds { t: number[]; cover: (number | null)[]; around?: Layers[][] }
+export interface Clouds { t: number[]; cover: (number | null)[]; around?: Layers[][]; hours?: Hour[] }
 export type Layers = [low: number, mid: number, high: number];
+/** The weather from `t` until `span` hours later. Degrees Celsius, metres a second, and millimetres. */
+export interface Hour { t: number; span: number; temp: number; low: number; high: number; dew: number | null; wind: number; from: number; rain: number; symbol: string; cloud: number | null }
 
-interface Details { cloud_area_fraction?: number; cloud_area_fraction_low?: number; cloud_area_fraction_medium?: number; cloud_area_fraction_high?: number }
-interface Forecast { properties: { timeseries: { time: string; data: { instant: { details: Details } } }[] } }
+interface Details {
+  air_temperature?: number; dew_point_temperature?: number; wind_speed?: number; wind_from_direction?: number;
+  cloud_area_fraction?: number; cloud_area_fraction_low?: number; cloud_area_fraction_medium?: number; cloud_area_fraction_high?: number;
+}
+interface Next { summary?: { symbol_code?: string }; details?: { precipitation_amount?: number; air_temperature_max?: number; air_temperature_min?: number } }
+export interface Forecast { properties: { timeseries: { time: string; data: { instant: { details: Details }; next_1_hours?: Next; next_6_hours?: Next } }[] } }
 
 /** How far apart the nine places are. High cloud seen 20 degrees up is about this far away. */
 const APART = 25;
@@ -32,7 +38,7 @@ export async function loadClouds(site: LatLon, signal?: AbortSignal): Promise<Cl
   const got = await Promise.allSettled(jobs);
   const here = got[4];
   if (here.status === 'rejected') throw here.reason;
-  const clouds = parseForecast(here.value);
+  const clouds: Clouds = { ...parseForecast(here.value), hours: parseHours(here.value) };
   // Without all nine, fall back to one figure for the whole sky.
   const all = got.flatMap((g) => (g.status === 'fulfilled' ? [g.value] : []));
   return all.length === 9 ? { ...clouds, around: layersAt(all, clouds.t) ?? undefined } : clouds;
@@ -42,6 +48,51 @@ export async function loadClouds(site: LatLon, signal?: AbortSignal): Promise<Cl
 export function parseForecast(f: Forecast): Clouds {
   const s = f.properties.timeseries;
   return { t: s.map((x) => Date.parse(x.time)), cover: s.map((x) => { const c = x.data.instant.details.cloud_area_fraction; return c === undefined ? null : c / 100; }) };
+}
+
+/** The weather in steps that never overlap: hourly at first, then every six hours. */
+export function parseHours(f: Forecast): Hour[] {
+  const out: Hour[] = [];
+  for (const { time, data } of f.properties.timeseries) {
+    const d = data.instant.details, one = data.next_1_hours, next = one ?? data.next_6_hours;
+    // The last entries only say what one moment is like, not the hours after it.
+    if (!next?.summary?.symbol_code || d.air_temperature === undefined) continue;
+    const temp = d.air_temperature, t = Date.parse(time), last = out.at(-1);
+    if (last && t < last.t + last.span * 3600e3) continue;
+    out.push({
+      t, span: one ? 1 : 6, temp, low: Math.min(temp, (one ? undefined : next.details?.air_temperature_min) ?? temp), high: Math.max(temp, (one ? undefined : next.details?.air_temperature_max) ?? temp),
+      dew: d.dew_point_temperature ?? null, wind: d.wind_speed ?? 0, from: d.wind_from_direction ?? 0,
+      rain: next.details?.precipitation_amount ?? 0, symbol: next.summary.symbol_code, cloud: d.cloud_area_fraction === undefined ? null : d.cloud_area_fraction / 100,
+    });
+  }
+  return out;
+}
+
+export interface Day { date: string; t: number; low: number; high: number; rain: number; wind: number; symbol: string; night: number | null }
+
+/** Local days. `night` is the average cloud from 6 in the evening to 6 the next morning. */
+export function daily(hours: Hour[], zone: string): Day[] {
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+  const local = (t: number) => { const p = Object.fromEntries(fmt.formatToParts(t).map((x) => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) }; };
+  const days = new Map<string, Hour[]>(), nights = new Map<string, [sum: number, n: number]>();
+  for (const h of hours) {
+    const { date, hour } = local(h.t);
+    days.set(date, [...(days.get(date) ?? []), h]);
+    if (h.cloud === null || (hour >= 6 && hour < 18)) continue;
+    // The small hours belong to the evening before.
+    const key = hour >= 18 ? date : local(h.t - 12 * 3600e3).date, [sum, n] = nights.get(key) ?? [0, 0];
+    nights.set(key, [sum + h.cloud * h.span, n + h.span]);
+  }
+  return [...days].flatMap(([date, list], i) => {
+    // A last day with only its early hours would look colder and drier than it will be.
+    if (i && local(list.at(-1)!.t).hour + list.at(-1)!.span < 18) return [];
+    const mid = list.reduce((a, b) => (Math.abs(local(b.t).hour + b.span / 2 - 13) < Math.abs(local(a.t).hour + a.span / 2 - 13) ? b : a));
+    const [sum, n] = nights.get(date) ?? [0, 0];
+    return [{
+      date, t: list[0].t, low: Math.min(...list.map((h) => h.low)), high: Math.max(...list.map((h) => h.high)),
+      rain: list.reduce((s, h) => s + h.rain, 0), wind: Math.max(...list.map((h) => h.wind)), symbol: mid.symbol, night: n >= 6 ? sum / n : null,
+    }];
+  });
 }
 
 /** Lines the nine forecasts up in time. Null if one of them lacks a time or a layer. */

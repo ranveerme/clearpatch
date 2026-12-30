@@ -21,6 +21,9 @@ export class MapView {
   private pin: L.Marker | null = null;
   private overlay: L.ImageOverlay | null = null;
   private photo: L.ImageOverlay | null = null;
+  private country = false;
+  private borders: L.LayerGroup | null = null;
+  private lines: Promise<number[][]> | null = null;
   private edits = L.layerGroup();
   private sight = L.layerGroup();
   private tool: Tool = 'move';
@@ -36,29 +39,59 @@ export class MapView {
     // Photo, then heights, then the satellite's clouds, then your target and tripod on top.
     this.map.createPane('heights').style.zIndex = '350';
     this.map.createPane('satellite').style.zIndex = '380';
+    this.map.createPane('borders').style.zIndex = '390';
     this.sight.addTo(this.map);
     this.edits.addTo(this.map);
     this.map.on('click', (e) => {
-      if (this.photo) return; // far too zoomed out to place anything
+      if (this.country) return; // far too zoomed out to place anything
       const p = { lat: e.latlng.lat, lon: e.latlng.lng };
       if (this.tool === 'move') ev.onPlace(p); else ev.onAdd(this.tool, p);
     });
   }
 
-  /** Zooms out to the satellite's view, or back to the garden when `box` is null. */
-  showSatellite(box: Box | null, url = '') {
-    if (!box) {
-      if (!this.photo) return;
-      this.photo.remove();
-      this.photo = null;
-      this.map.getContainer().classList.remove('satellite');
-      if (this.pin) this.map.setView(this.pin.getLatLng(), 19, { animate: false });
-      return;
-    }
-    if (this.photo) { this.photo.setUrl(url); return; }
-    this.photo = L.imageOverlay(url, box, { crossOrigin: 'anonymous', pane: 'satellite', interactive: false, className: 'photo' }).addTo(this.map);
+  /** Zooms out from the garden to the whole country. You can drag and zoom anywhere inside `box`. */
+  openClouds(p: LatLon, box: Box) {
+    this.country = true;
     this.map.getContainer().classList.add('satellite');
-    this.map.setView(this.pin?.getLatLng() ?? L.latLngBounds(box).getCenter(), 8, { animate: false });
+    this.map.setMinZoom(4);
+    this.map.setMaxZoom(9);
+    this.map.setView([p.lat, p.lon], this.map.getSize().y > 480 ? 6 : 5, { animate: false });
+    this.map.setMaxBounds(box);
+    void this.drawBorders(box);
+  }
+
+  closeClouds() {
+    if (!this.country) return;
+    this.country = false;
+    this.showClouds(null);
+    this.borders?.remove();
+    this.borders = null;
+    this.map.getContainer().classList.remove('satellite');
+    // Undo the limits first, or the map would refuse to go back.
+    this.map.setMaxBounds(undefined);
+    this.map.setMinZoom(0);
+    this.map.setMaxZoom(21);
+    if (this.pin) this.map.setView(this.pin.getLatLng(), 19, { animate: false });
+  }
+
+  showClouds(box: Box | null, url = '') {
+    if (!box) { this.photo?.remove(); this.photo = null; return; }
+    if (this.photo) this.photo.setUrl(url);
+    else this.photo = L.imageOverlay(url, box, { pane: 'satellite', interactive: false }).addTo(this.map);
+    this.dimClouds(false);
+  }
+  dimClouds(on: boolean) { this.photo?.setOpacity(on ? 0.45 : 1); }
+
+  private async drawBorders(box: Box) {
+    try {
+      this.lines ??= fetch(`${import.meta.env.BASE_URL}data/borders.json`).then((r) => r.json());
+      const all = await this.lines, area = L.latLngBounds(box);
+      if (!this.country || this.borders) return;
+      const near = all.map((l) => Array.from({ length: l.length / 2 }, (_, i): L.LatLngTuple => [l[i * 2], l[i * 2 + 1]])).filter((l) => area.intersects(L.latLngBounds(l)));
+      // A light line on a dark one, so the coast shows over both white cloud and dark sea.
+      const line = { pane: 'borders', renderer: L.canvas({ pane: 'borders' }), interactive: false };
+      this.borders = L.layerGroup([L.polyline(near, { ...line, color: '#10171a', opacity: 0.55, weight: 3 }), L.polyline(near, { ...line, color: '#fff', opacity: 0.85, weight: 1 })]).addTo(this.map);
+    } catch (err) { this.lines = null; console.warn(err); }
   }
 
   resize() { this.map.invalidateSize(); }

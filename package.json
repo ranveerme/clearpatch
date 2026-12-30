@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "data": "node scripts/build-catalog.mjs && node scripts/build-ostn15.mjs",
+    "data": "node scripts/build-catalog.mjs && node scripts/build-ostn15.mjs && node scripts/build-borders.mjs",
     "deploy": "tsc --noEmit && cf deploy"
   },
   "dependencies": {
